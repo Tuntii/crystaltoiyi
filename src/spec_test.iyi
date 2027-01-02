@@ -2,7 +2,7 @@ module spec_test
 
 import rules::{Rules, DEFAULT}
 import packages::{Names}
-import spec::{placed, reborn, spec, hooked, unheld, expectation}
+import spec::{once, placed, reborn, spec, hooked, unheld, expectation}
 
 def written(source : String, reset : Bool = false) : String
   rules = Rules.new
@@ -142,4 +142,10 @@ end
 
 test "a file beside the test is found where the project keeps it" do
   assert_eq("File.join(\"\#{__DIR__}/spec\", a) + \"\#{__DIR__}/spec/b.txt\"", placed("File.join(__DIR__, a) + \"\#{__DIR__}/b.txt\"", "spec"))
+end
+
+test "before_all runs in its place and after_all when the group ends" do
+  given = "describe \"a\" do\n  before_all do\n    x\n  end\n\n  after_all do\n    y\n  end\n  it \"b\" do\n    before_all do\n      z\n    end\n  end\nend"
+  assert_eq("describe \"a\" do\n  x\n\n  it \"b\" do\n    before_all do\n      z\n    end\n  end\n  y\nend", once(given))
+  assert_eq("before_all do\nend", once("before_all do\nend"))
 end

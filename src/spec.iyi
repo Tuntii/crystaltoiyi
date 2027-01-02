@@ -129,6 +129,35 @@ def shown(lines : Array(String)) : Array(String)
   lines.map { |line| KIND === line ? "pub #{line}" : line.includes?("class_") ? classed(line) : line }
 end
 
+ONCE = Regex.new("^(\\s+)(before|after)_all do\\s*$")
+
+# `describe`ın `before_all`u yerinde bir kez koşar, `after_all`u grubun sonunda. Testler yazıldıkları sırayla koşar.
+# Projenin aynı adlı kendi işlevi (Kemal'in süzgeci) grubun doğrudan içinde çağrılmaz, blok parametresi de alır.
+pub def once(source : String) : String
+  lines = source.split("\n")
+  loop do
+    code = mask(lines.join("\n")).split("\n")
+    at = nil
+    top = 0
+    code.each_with_index do |line, index|
+      next unless at.nil? && (found = ONCE.match(line))
+      top = index - 1
+      while top >= 0 && (code[top].blank? || code[top].size - code[top].lstrip.size >= found[1].size)
+        top -= 1
+      end
+      at = index if top >= 0 && GROUP === code[top]
+    end
+    return lines.join("\n") unless at
+    pad = " " * (code[at].size - code[at].lstrip.size)
+    stop = (at...code.size).to_a.find { |row| code[row].rstrip == "#{pad}end" }
+    edge = "#{" " * (code[top].size - code[top].lstrip.size)}end"
+    last = (at...code.size).to_a.find { |row| code[row].rstrip == edge }
+    return lines.join("\n") if stop.nil? || last.nil?
+    body = lines[at + 1...stop].map { |line| line.starts_with?("  ") ? line[2..-1] : line }
+    lines = code[at].includes?("before") ? lines[0...at] + body + lines[stop + 1..-1] : lines[0...at] + lines[stop + 1...last] + body + lines[last..-1]
+  end
+end
+
 HOOK = Regex.new("^(\\s+)(before|after)_each do\\s*$")
 
 # `describe` içindeki `before_each`/`after_each`in gövdesi o grubun her testine yazılır.
@@ -183,7 +212,7 @@ end
 
 # *reset*: projenin `Spec.before_each`i varsa her testin ilk satırı olur.
 pub def spec(name : String, source : String, rules : Rules, reset : Bool = false, packages : Array(Names) = [] of Names) : Spec
-  text = wired(braces(reborn(hooked(source), packages)))
+  text = wired(braces(reborn(hooked(once(source)), packages)))
   code = mask(text).split("\n")
   body = ["module #{name}", ""]
   open = [] of String

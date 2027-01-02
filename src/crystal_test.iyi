@@ -363,3 +363,19 @@ test "case changes past ASCII" do
   assert_eq("ТОЛ", "тол".uppercase)
   assert_eq('ö', 'Ö'.lowercase)
 end
+
+test "a file grows to the size asked, each without a block joins" do
+  path = Files.tempname("c2i", ".bin")
+  Files.open(path, "w", &.truncate(5))
+  assert_eq(5_i64, File.size(path))
+  File.delete(path)
+  assert_eq("a,b", ["a", "b"].each.join(','))
+end
+
+test "sets and hashes are compared by what they hold" do
+  assert(["a", "b"].to_set == ["b", "a"].to_set)
+  assert(!(["a"].to_set != ["a"].to_set))
+  assert(["a"].to_set != ["b"].to_set)
+  assert({"a" => [1]} == {"a" => [1_i64]})
+  assert(!({"a" => 1} == {"b" => 1}))
+end

@@ -189,6 +189,11 @@ pub trait CrystalFile
   def size : Int64
     File.size(path)
   end
+
+  def truncate(size : Int32 | Int64 = 0) : Nil
+    flush
+    File.truncate(path, size.to_i64)
+  end
 end
 
 impl CrystalFile for FileIO
@@ -510,6 +515,13 @@ end
 pub trait SetChanges
   type Elem
 
+  # `std/set` import edilmeden iyi iki kümeyi içeriğiyle karşılaştırmaz.
+  def ==(other : Set(U)) : Bool forall U
+    return false unless size == other.size
+    each { |one| return false unless other.includes?(one) }
+    true
+  end
+
   # nil: zaten vardı.
   def add?(value : Elem) : self?
     add(value) ? self : nil
@@ -594,6 +606,9 @@ pub trait ArrayText
   # Crystal'in `find!`i.
   abstract def must_find(& : Elem -> _) : Elem
 
+  # Crystal'de gezici döner; `join`, `map` gibi sonraki çağrı dizide aynıdır.
+  abstract def each : Array(Elem)
+
   # Crystal'de gezici döner; burada çiftlerin dizisi.
   def each_with_index : Array(Tuple(Elem, Int32))
     all = [] of Tuple(Elem, Int32)
@@ -636,6 +651,10 @@ end
 
 impl ArrayText for Array(T) forall T
   type Elem = T
+
+  def each : Array(T)
+    self
+  end
 
   def must_find(& : T -> _) : T
     each { |one| return one if yield one }

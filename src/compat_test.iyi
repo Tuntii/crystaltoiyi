@@ -2,8 +2,10 @@
 module compat_test
 
 import std/io::{Memory}
+import std/json::{JSON}
 import std/http::{HTTP, Request, Response}
 import std/io::{Memory}
+import compat/crystal
 import compat/http::{FileType, HTTPContext, HTTPDate, HTTPHandler, HTTPHeaders, HTTPParams, HTTPRequest, HTTPServer, HTTPServerResponse, HTTPStatus, answer, json_text, link, wire}
 
 class Stamp < HTTPHandler
@@ -215,4 +217,24 @@ end
 test "params are made from a hash of lists" do
   assert_eq(["1", "2"], HTTPParams.new({"a" => ["1", "2"]}).fetch_all("a"))
   assert_eq(0, HTTPParams.new({} of String => Array(String)).size)
+end
+
+test "a parsed value equals what it holds, also inside an array" do
+  parsed = JSON.parse("[1, \"a\"]")
+  assert(parsed[0] == 1 && parsed[1] == "a" && !(parsed[0] == "a"))
+  assert_eq({"k" => [1]}, {"k" => JSON.parse("[1]").as_a})
+end
+
+class Following < HTTPHandler
+  def call(context : HTTPContext) : Error?
+    call_next(context)
+  end
+end
+
+test "a function can be the next handler" do
+  seen = 0
+  handler = Following.new
+  handler.next = ->(context : HTTPContext) { seen += 1; nil }
+  handler.call(HTTPContext.new(HTTPRequest.new("GET", "/")))
+  assert_eq(1, seen)
 end
