@@ -40,3 +40,4 @@ for n in range(12 if os.path.exists("/keep/kemal-before") else 0):
         finally:
             server.kill(); server.wait()
 for route, t in took.items(): tell("kemal " + route, t)
+# koşu 4

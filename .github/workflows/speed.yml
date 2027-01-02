@@ -44,7 +44,7 @@ jobs:
             docker run --rm --init --network none --memory 6g -v "$PWD/src:/src:ro" -v "$PWD/$side:/arac:ro" -v "$PWD/here/.github/speed:/speed:ro" -v "$PWD/keep:/keep" \
               iyi-tur:0.22.0 python3 /speed/prep.py $side $what | cut -c1-400
           done
-          test "$(ls keep/*-second | wc -l)" = "$(ls keep/*-crystal | wc -l)"
+          test "$(ls -d keep/*-second | grep -vc src-)" = "$(ls -d keep/*-crystal | wc -l)"
           ls -l keep; diff -r keep/src-before keep/src-after > keep/fark.txt || true; wc -l keep/fark.txt
       - name: Measure
         run: lscpu | grep 'Model name'; docker run --rm --init --network none -v "$PWD/here/.github/speed:/speed:ro" -v "$PWD/keep:/keep" iyi-tur:0.22.0 python3 /speed/run.py
