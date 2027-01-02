@@ -5,7 +5,7 @@ import std/file::{File}
 import mask::{source?}
 import rules::{Rules, DEFAULT}
 import packages::{Names}
-import convert::{decided, jsoned, loosened, rewrite, unrolled, widened, kept_nil, named, typed_lazy, giving_back, looked}
+import convert::{decided, jsoned, loosened, rewrite, unrolled, widened, kept_nil, named, typed_lazy, giving_back, looked, shelled}
 
 def converted(text : String, extra : String = "") : String
   rules = Rules.new
@@ -227,4 +227,9 @@ test "letters past ASCII change case too, a macro keeps its own method" do
   made = converted("module a\n\nA = [x.downcase, y.map(&.upcase), \"a.upcase\"]\nmacro b(c)\n  d {{c.id.upcase}}\nend")
   assert(made.includes?("A = [x.lowercase, y.map(&.uppercase), \"a.upcase\"]"))
   assert(made.includes?("{{c.id.upcase}}"))
+end
+
+test "a command in backquotes runs in the shell, a macro's stays" do
+  assert_eq("a = Commands.said(\"x \\\"y\\\" \#{z}\").to_i # `b`", shelled("a = `x \"y\" \#{z}`.to_i # `b`"))
+  assert_eq("V = {{ `x` }}", shelled("V = {{ `x` }}"))
 end

@@ -12,6 +12,7 @@ import check::{scan, Report, Finding}
 import spec::{placed, spec}
 import shapes::{literal, sampled, shapes, unleaked}
 import clash::{parted, unshadowed}
+import gather::{gathered, homed}
 import ecr::{with_templates}
 import bangs::{unbanged, bangs, with_bangs, clashing, told_apart}
 import guess::{unfolded}
@@ -188,6 +189,12 @@ def untwinned(project : String, into : String, tree : String) : String
     save File.join(copy, path), text
     files[path] = text
   end
+  gathered(files.select { |path, _| path.starts_with?("src/") }).each do |path, text|
+    FileUtils.cp_r(project, copy) if given == project
+    given = copy
+    save File.join(copy, path), text
+    files[path] = text
+  end
   twins = clashing(files.keys.select(&.starts_with?("src/")).map { |path| files[path] })
   return given if twins.empty?
   said = Process.run(tree, [given])
@@ -239,6 +246,8 @@ def bring(project : String, name : String, into : String, iyi22 : String, tree :
   found
 end
 
+PRELUDE = %w(Array Bool Char Enum Float32 Float64 Hash Int32 Int64 IO Object Proc Range Set String Struct Symbol Tuple)
+
 # Yeniden açılan kütüphane türlerini ve karşılığı olmayan üst sınıfları, adlar daha
 # Crystal'inkiyken çevirir. Dönen: elle bakılacakların cümleleri.
 def reopen(into : String, rules : Rules) : Array(String)
@@ -289,6 +298,15 @@ def reopen(into : String, rules : Rules) : Array(String)
   mix(texts).each do |name|
     File.delete("#{root}#{name}.iyi")
     puts "#{name}: `include` edildiği modüle katıldı"
+  end
+  homed(texts, texts.keys.to_h { |name| {name, qualified(name)} })
+  # `string.cr`: modül `String` olurdu, o ad iyi'nin her dosyada gördüğü sınıfın.
+  texts.keys.select { |name| PRELUDE.includes?(qualified(name)) && !texts.has_key?("#{name}_all") }.each do |name|
+    texts["#{name}_all"] = texts[name].sub("module #{name}", "module #{name}_all")
+    texts.delete(name)
+    File.delete("#{root}#{name}.iyi")
+    texts.keys.each { |one| texts[one] = moved_to(texts[one], name, "#{name}_all") }
+    puts "#{name} -> #{name}_all: adı iyi'nin kendi türünün"
   end
   blank = {} of String => String
   texts.each { |name, text| marks(text).each { |mark| blank[mark] = qualified(name) } }

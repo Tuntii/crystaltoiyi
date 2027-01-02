@@ -6,7 +6,7 @@ import std/slice::{Bytes}
 import std/file::{File}
 import std/io::{Memory}
 import std/regex
-import compat/crystal::{AtomicRef, CharReader, CrystalIO, CustomIO, Escapes, Files, Lock, CommandOptions, Timing, nap}
+import compat/crystal::{AtomicRef, CharReader, Commands, CrystalIO, CustomIO, Escapes, Files, Lock, CommandOptions, Timing, nap}
 import compat/exceptions::{Exception, ArgumentError, Foreign, KeyError, attempt, raised, throw}
 
 class Counter < CustomIO
@@ -378,4 +378,13 @@ test "sets and hashes are compared by what they hold" do
   assert(["a"].to_set != ["b"].to_set)
   assert({"a" => [1]} == {"a" => [1_i64]})
   assert(!({"a" => 1} == {"b" => 1}))
+end
+
+test "a command writes where it is told" do
+  said = Memory.new
+  assert(Commands.run("git", ["--version"], output: said).success?)
+  assert_includes(said.to_s, "git version")
+  assert_eq("c2i", Commands.said("echo c2i").strip)
+  assert(attempt { Commands.run("c2i-no-such-program") }.is_a?(Exception))
+  assert(!said.closed? && !STDOUT.tty?)
 end

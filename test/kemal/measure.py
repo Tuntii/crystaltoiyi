@@ -78,7 +78,8 @@ def measure(out, name):
             said, stuck = "", f"no answer in {LIMIT} s"
             break
         said = (ran.stdout + ran.stderr).decode("utf8", "replace")
-        if "does not build" not in said:
+        # Satır başı: bir testin adı da "does not build" diyebilir.
+        if not re.search(r"^\S+: does not build", said, flags=re.M):
             stuck = ""
             break
         why = re.search(r"Error: (.*)", said)

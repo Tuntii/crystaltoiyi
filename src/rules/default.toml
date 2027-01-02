@@ -104,6 +104,8 @@
 "FileUtils" = "std/file_utils::FileUtils"
 "Path" = "std/path::Path"
 "Process" = "std/process::Process"
+"Process::Redirect" = "compat/crystal::Redirect"
+"Commands" = "compat/crystal::Commands"
 "OptionParser" = "std/option_parser::OptionParser"
 "Log" = "std/log::Log"
 "ECR" = "std/eiy::Eiy"
@@ -395,6 +397,13 @@ kind = "auto"
 match = '\bFile\.(open|tempfile|tempname|touch)\b'
 why = "iyi'ninki `IO` ya da yol döndürür, Crystal'inki açık dosya"
 replace = "Files.$1"
+
+[[rule]]
+id = "process-run"
+kind = "auto"
+match = '\bProcess\.run\(([^()]*\b(?:output|error): )'
+why = "iyi'ninki akış almaz, çıktıyı döndürür"
+replace = "Commands.run($1"
 
 # Crystal'in bugünkü sürümü esas alınır, eski sürümün dalı düşer.
 [[rule]]

@@ -244,6 +244,16 @@ pub def guesses(files : Hash(String, String), name : String, message : String, l
         made << Guess.new(name, full == last ? taken : taken.gsub(Regex.new("(::)?\\b#{Regex.escape(full)}\\b"), last), "`#{last}` `#{homes[0]}`den buraya taşındı", homes[0], given)
       end
     end
+    # `A::B::Mode::RED`: sahibi olan sınıf başka modülde duruyor, sabit onun içinde.
+    if full.includes?("::") && homes.empty?
+      owner = full.split("::")[-2]
+      inner = Regex.new("\\n  #{last}\\s*=")
+      homes = files.keys.select { |other| other != name && declares?(files[other], owner) && inner === files[other] }
+      if homes.size == 1
+        path = Regex.escape(full.rpartition("::")[0])
+        made << Guess.new(name, imported(text.gsub(Regex.new("(::)?\\b#{path}::"), "#{owner}::"), homes[0], owner), "`#{owner}` `#{homes[0]}`den import edildi")
+      end
+    end
     made << Guess.new(name, freed, "`: #{last}` kısıtı kalktı, sahibi bu modülü import ediyor") if freed && freed != text
   end
   made

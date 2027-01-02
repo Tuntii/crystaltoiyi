@@ -12,6 +12,8 @@ import std/tuple
 import std/time::{Time, Span}
 import std/file::{File, FileIO, IOError}
 import std/regex::{Regex}
+import std/term::{Term}
+import std/process::{Process, ProcessResult}
 import std/unicode::{Unicode}
 import std/format::{sprintf}
 import std/option_parser::{OptionParser}
@@ -910,7 +912,49 @@ pub trait CrystalReading
   end
 end
 
+pub trait CrystalTerminal
+  def tty? : Bool
+    Term.tty?(self)
+  end
+end
+
+impl CrystalTerminal for IyiIO
+end
+
 impl CrystalReading for IyiIO
+end
+
+# `Process::Redirect`; `Pipe` yalnız `Process.new` iledir, burada yok.
+pub enum Redirect
+  Close
+  Inherit
+end
+
+# `Process.run(komut, argümanlar, output: io)`: iyi'ninki çıktıyı döndürür, akış almaz.
+pub class Commands
+  def self.run(command : String, args : Array(String) = [] of String, output : Redirect | IO = Redirect::Close, error : Redirect | IO = Redirect::Close, chdir : String? = nil) : ProcessResult
+    done = Process.run(command, args, chdir: chdir)
+    raise "Error executing process: '#{command}'" unless done.is_a?(ProcessResult)
+    hand(done.stdout, output, STDOUT)
+    hand(done.stderr, error, STDERR)
+    done
+  end
+
+  # `` `komut` ``: kabukla koşar, çıktısını verir.
+  def self.said(line : String) : String
+    io = Memory.new
+    {% if flag?(:windows) %}
+      run("cmd.exe", ["/c", line], output: io, error: Redirect::Inherit)
+    {% else %}
+      run("/bin/sh", ["-c", line], output: io, error: Redirect::Inherit)
+    {% end %}
+    io.to_s
+  end
+
+  private def self.hand(text : String, to : Redirect | IO, own : IO) : Nil
+    return to << text if to.is_a?(IO)
+    own << text if to.inherit?
+  end
 end
 
 # `IO.copy(kaynak, hedef, sınır)`: iyi'ninki sınırı `Int32` ister.

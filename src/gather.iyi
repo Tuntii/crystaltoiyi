@@ -1,0 +1,131 @@
+# Crystal bir sınıfı birkaç dosyada açabilir; iyi'de tür yazıldığı yerde kapanır, `migrate` her
+# dosyadakini ayrı bir tür yapar. Gövdeler çevirmeden önce tek dosyada toplanır.
+module gather
+
+import std/text
+import std/regex::{Regex}
+import mask::{mask}
+import mend::{with_import}
+
+OPENS  = Regex.new("^(\\s*)(?:private )?(?:abstract )?(class|struct|module) ([A-Z][A-Za-z0-9_]*(?:::[A-Z][A-Za-z0-9_]*)*)(?:\\s*<.*)?\\s*$")
+MEMBER = Regex.new("^(?:private |protected )?(?:def|getter|setter|property)\\b")
+
+struct Body
+  getter name : String
+  getter kind : String
+  getter first : Int32
+  getter last : Int32
+
+  def initialize(@name : String, @kind : String, @first : Int32, @last : Int32)
+  end
+end
+
+# Türlerin tam adları ve satırları; girintiden.
+def bodies(code : Array(String)) : Array(Body)
+  made = [] of Body
+  code.each_with_index do |line, index|
+    next unless found = OPENS.match(line)
+    last = (index + 1...code.size).to_a.find { |row| code[row].rstrip == "#{found[1]}end" }
+    next if last.nil?
+    around = made.select { |one| one.first < index && one.last > last }
+    made << Body.new(around.empty? ? found[3] : "#{around[-1].name}::#{found[3]}", found[2], index, last)
+  end
+  made
+end
+
+# Yalnız adı ad alanı olarak açılan (içinde sabit ya da başka tür duran) gövde sayılmaz.
+def bears?(code : Array(String), body : Body, wanted : Regex) : Bool
+  pad = code[body.first].size - code[body.first].lstrip.size + 2
+  (body.first + 1...body.last).to_a.any? { |row| code[row].size - code[row].lstrip.size == pad && wanted === code[row].lstrip }
+end
+
+# *files*: `src/a.cr` -> metni. Dönen: değişen dosyalar. Gövdeler `initialize`ın olduğu dosyaya taşınır;
+# öyle tek bir dosya yoksa dokunulmaz. Yalnız ad alanı olan gövde başa gelir: `include` ettiği modül oradadır.
+pub def gathered(files : Hash(String, String)) : Hash(String, String)
+  made = {} of String => String
+  homes = {} of String => Array(String)
+  parts = {} of String => Array(String)
+  files.each do |path, text|
+    code = mask(text).split("\n")
+    bodies(code).each do |body|
+      next if body.kind == "module"
+      (parts[body.name] ||= [] of String) << path
+      next unless bears?(code, body, MEMBER)
+      list = homes[body.name]? || [] of String
+      list << path unless list.includes?(path)
+      homes[body.name] = list
+    end
+  end
+  homes.each do |name, paths|
+    next if paths.size < 2
+    text_of = ->(path : String) { made[path]? || files[path] }
+    owners = paths.select do |path|
+      code = mask(text_of.call(path)).split("\n")
+      bodies(code).any? { |body| body.name == name && bears?(code, body, Regex.new("^def initialize\\b")) }
+    end
+    next unless owners.size == 1
+    owner = owners[0]
+    parts[name].uniq.each do |path|
+      next if path == owner
+      lines = text_of.call(path).split("\n")
+      body = bodies(mask(lines.join("\n")).split("\n")).find { |one| one.name == name }
+      next if body.nil?
+      moved = lines[body.first + 1...body.last]
+      from = lines[body.first].size - lines[body.first].lstrip.size
+      made[path] = (lines[0...body.first] + lines[body.last + 1..-1]).join("\n")
+      lines = text_of.call(owner).split("\n")
+      home = bodies(mask(lines.join("\n")).split("\n")).find { |one| one.name == name }
+      next if home.nil?
+      pad = " " * (lines[home.first].size - lines[home.first].lstrip.size)
+      moved = moved.map { |line| line.strip.empty? ? "" : pad + line[from..-1] }
+      made[owner] = if paths.includes?(path)
+                      (lines[0...home.last] + [""] + moved + lines[home.last..-1]).join("\n")
+                    else
+                      (lines[0..home.first] + moved + [""] + lines[home.first + 1..-1]).join("\n")
+                    end
+    end
+  end
+  made
+end
+
+CLASS  = Regex.new("^(?:pub )?(?:abstract )?(?:class|struct) ([A-Z][A-Za-z0-9_]*)")
+STATIC = Regex.new("^  def self\\.([a-z_][A-Za-z0-9_]*[?!]?)")
+FREE   = Regex.new("^(?:pub )?def ([a-z_][A-Za-z0-9_]*[?!]?)")
+
+# `Term::Color.parse`: `Term::Color` hem sınıf hem ad alanıysa `migrate` onu dosyanın modülüne
+# çevirir (`Term::ColorMode.parse`), orada ise işlev sınıfındır. *texts*: modül -> metni; yerinde değişir.
+pub def homed(texts : Hash(String, String), names : Hash(String, String)) : Nil
+  texts.keys.each do |home|
+    held = ""
+    owners = {} of String => String
+    free = [] of String
+    mask(texts[home]).split("\n").each do |line|
+      if found = CLASS.match(line)
+        held = found[1]
+      elsif (found = STATIC.match(line)) && !held.empty?
+        owners[found[1]] = held
+      elsif found = FREE.match(line)
+        free << found[1]
+      end
+    end
+    call = Regex.new("(^|[^A-Za-z0-9_:])(#{Regex.escape(names[home])}\\.)([a-z_][A-Za-z0-9_]*[?!]?)")
+    next if owners.empty?
+    texts.keys.each do |name|
+      used = [] of String
+      text = texts[name].split("\n").map do |line|
+        at = 0
+        while found = call.match(mask(line), at)
+          at = found.end
+          owner = free.includes?(found[3]) ? nil : owners[found[3]]?
+          next if owner.nil?
+          line = "#{line[0...found.begin(2)]}#{owner}.#{line[found.begin(3)..-1]}"
+          at = found.begin(2) + owner.size
+          used << owner unless used.includes?(owner)
+        end
+        line
+      end.join("\n")
+      used.each { |owner| text = with_import(text, home, owner) } unless name == home
+      texts[name] = text
+    end
+  end
+end

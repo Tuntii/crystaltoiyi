@@ -337,6 +337,23 @@ pub def cased(text : String) : String
   lines.join("\n")
 end
 
+SHELL = Regex.new("`[^`]*`")
+
+# `` `komut` ``: iyi'de yok. Makronun içindeki derlerken çalışır, kalır.
+pub def shelled(text : String) : String
+  return text unless text.includes?("`")
+  code = mask(text).split("\n")
+  lines = text.split("\n")
+  code.each_with_index do |line, index|
+    next if line.includes?("{{") || line.includes?("{%")
+    while found = SHELL.match(mask(lines[index]))
+      given = lines[index]
+      lines[index] = "#{given[0...found.begin]}Commands.said(\"#{given[found.begin + 1...found.end - 1].gsub("\"", "\\\"")}\")#{given[found.end..-1]}"
+    end
+  end
+  lines.join("\n")
+end
+
 LOOKING = Regex.new("(?:^|[^\\\\])(?:\\\\\\\\)*(?:\\(\\?(?:<?[=!]|>)|\\\\[1-9])")
 
 # iyi'nin regex'inin reddettiği desen (bakma, geri başvuru) `compat/lookaround`da aranır, yazılışı değişmez.
@@ -383,7 +400,7 @@ end
 pub def rewrite(text : String, rules : Rules, packages : Array(Names) = [] of Names) : Tuple(String, Int32)
   text = text.gsub("\\p{Emoji_Presentation}", EMOJI)
   text = giving_back(text)
-  text = typed_lazy(named(kept_nil(jsoned(listed(cased(looked(matched(grouped(text)))))))))
+  text = typed_lazy(named(kept_nil(jsoned(listed(cased(shelled(looked(matched(grouped(text))))))))))
   known = rules.types.dup
   packages.each do |package|
     next if package.modules.any? { |name| text.includes?("module #{name}\n") }
