@@ -25,3 +25,9 @@ test "a macro's body moves inside it" do
   given = "class C\n  {% for one in [1] %}\n{% if x %}\ndef y\nend\n{% end %}\n  {% end %}\n  {% if a %}\n    b\n  {% end %}\nend"
   assert_eq("class C\n  {% for one in [1] %}\n    {% if x %}\n    def y\n    end\n    {% end %}\n  {% end %}\n  {% if a %}\n    b\n  {% end %}\nend", indented(given))
 end
+
+test "a macro's else stays with its if" do
+  kept = "class C\n  {% if a %}\n    b\n  {% else %}\n    c\n  {% end %}\nend"
+  assert_eq(kept, indented(kept))
+  assert_eq(kept, indented("class C\n  {% if a %}\n  b\n  {% else %}\n  c\n  {% end %}\nend"))
+end

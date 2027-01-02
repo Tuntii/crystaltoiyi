@@ -43,6 +43,7 @@ test "expectations" do
     "(a || b).should be_nil"     => "assert_nil((a || b))",
     "a || b.should be_empty"     => "assert((a || b).empty?)",
     "a.ok?.should be_false"      => "assert(a.ok? == false)",
+    "a.should be_close(f(1, 2), 1.second)" => "assert((a - f(1, 2)).abs <= 1.second)",
     "a.should_not be_empty"      => "assert(!(a.empty?))",
     "a.should eq(b) if c == 1"   => "assert_eq(b, a) if c == 1",
     "a.should eq(b), file: file, line: line" => "assert_eq(b, a)",

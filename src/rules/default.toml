@@ -523,7 +523,7 @@ replace = "$1"
 [[rule]]
 id = "to-json"
 kind = "auto"
-match = '\b([a-z_][a-z0-9_]*)\.to_json(\s*$|\s*\))'
+match = '\b([a-z_][a-z0-9_]*)\.to_json(\s*$|\s*[),])'
 why = "`to_json` yok, `json_text` tuple içeren Array ve Hash'i de yazar"
 replace = "json_text($1)$2"
 

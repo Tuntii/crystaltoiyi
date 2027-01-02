@@ -1,6 +1,7 @@
 module crystal_test
 
 import std/json::{JSON}
+import compat/parsed
 import std/log::{Log}
 import std/time::{Time}
 import std/slice::{Bytes}
@@ -415,4 +416,10 @@ test "counting without a block gives the numbers" do
   assert_eq([0, 1, 2], 0.upto(2).to_a)
   assert_eq([2, 1], 2.downto(1).to_a)
   assert(0.upto(-1).empty?)
+end
+
+test "how far apart two times are" do
+  early = Time.utc(2027, 1, 2)
+  assert((early - (early + 2.seconds)).abs == 2.seconds)
+  assert(2.seconds.abs == 2.seconds)
 end

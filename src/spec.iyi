@@ -303,6 +303,7 @@ pub def spec(name : String, source : String, rules : Rules, reset : Bool = false
     written = with_import(written, "compat/exceptions", name) if used?(mask(written), name)
   end
   written = with_import(written, "compat/http", "json_text") if used?(mask(written), "json_text")
+  written = with_import(written, "compat/parsed") if written.includes?("\nimport std/json")
   written = with_import(written, "compat/exceptions", "raised") if mask(written).includes?("raised(")
   left = [] of Int32
   mask(written).split("\n").each_with_index do |line, index|
@@ -388,6 +389,12 @@ pub def expectation(line : String) : String?
          when "end_with"   then "#{subject}.ends_with?(#{given})"
          when "match"      then "#{given} === #{subject}"
          when "be_a"       then "#{subject}.is_a?(#{given})"
+         when "be_close"
+           # `be_close(değer, pay)`: arguman sınırı, iki yanı da dengeli olan virgül.
+           parts = given.split(",")
+           cut = (1...parts.size).to_a.find { |at| balanced?(mask(parts[0...at].join(","))) && balanced?(mask(parts[at..-1].join(","))) }
+           return nil unless cut
+           "(#{subject} - #{parts[0...cut].join(",")}).abs <= #{parts[cut..-1].join(",").strip}"
          when "be"
            # `be > 3`; `be(x)` aynı nesne demektir.
            given.starts_with?("<") || given.starts_with?(">") ? "#{subject} #{given}" : "#{subject} == #{given}"

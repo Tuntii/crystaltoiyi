@@ -21,6 +21,7 @@ struct Body
 end
 
 STARTS = Regex.new("\\{%-?\\s*(?:for|if|unless|begin)\\b")
+BRANCH = Regex.new("^\\s*\\{%-?\\s*els")
 STOPS  = Regex.new("\\{%-?\\s*end\\b")
 
 # Biçimleyici `{% for %}` gövdesini en başa yaslayabilir; girintiye bakanlar (`migrate` de) oradaki
@@ -30,14 +31,17 @@ pub def indented(text : String) : String
   code = mask(text).split("\n")
   depth = 0
   from = 0
+  # Dıştaki bloğun `{% else %}`i yerinde kalır.
+  inner = code.map { true }
   code.each_with_index do |line, index|
     from = index if depth == 0
+    inner[index] = false if depth == 1 && BRANCH === line
     depth += line.scan(STARTS).size - line.scan(STOPS).size
     next unless depth == 0 && index > from + 1
     pad = lines[from].size - lines[from].lstrip.size + 2
-    least = (from + 1...index).to_a.reject { |row| lines[row].strip.empty? }.map { |row| lines[row].size - lines[row].lstrip.size }.min? || pad
+    least = (from + 1...index).to_a.select { |row| inner[row] && !lines[row].strip.empty? }.map { |row| lines[row].size - lines[row].lstrip.size }.min? || pad
     next if least >= pad || !lines[from].lstrip.starts_with?("{%")
-    (from + 1...index).each { |row| lines[row] = " " * (pad - least) + lines[row] unless lines[row].strip.empty? }
+    (from + 1...index).each { |row| lines[row] = " " * (pad - least) + lines[row] if inner[row] && !lines[row].strip.empty? }
   end
   lines.join("\n")
 end

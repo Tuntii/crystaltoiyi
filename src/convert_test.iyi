@@ -234,6 +234,10 @@ test "a command in backquotes runs in the shell, a macro's stays" do
   assert_eq("V = {{ `x` }}", shelled("V = {{ `x` }}"))
 end
 
+test "to_json on a name, also before a comma" do
+  assert_includes(converted("module a\nf(body: x.to_json, a: y.to_json)"), "f(body: json_text(x), a: json_text(y))")
+end
+
 test "a bare rand and a command with streams go to ours" do
   made = converted("module a\nx = b[i + rand(0..2)] + c.rand(3)\ndef rand(n)\nend\ny = rand(4)\nProcess.run(\"a\", output: z)\nProcess.run(\"b\")")
   assert_includes(made, "x = b[i + Random.rand(0..2)] + c.rand(3)\ndef rand(n)\nend\ny = Random.rand(4)\nCommands.run(\"a\", output: z)\nProcess.run(\"b\")")

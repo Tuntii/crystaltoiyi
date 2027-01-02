@@ -106,6 +106,7 @@ pub def convert(into : String, rules : Rules, packages : Array(Names) = [] of Na
       written = with_import(written, "compat/exceptions", name) if used?(code, name)
     end
     written = with_import(written, "compat/http", "json_text") if used?(code, "json_text")
+    written = with_import(written, "compat/parsed") if written.includes?("\nimport std/json")
     File.write(path, written)
     modules << name
     report.files += 1

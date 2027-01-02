@@ -26,6 +26,7 @@ COMPAT = {{ read_file("#{__DIR__}/compat/http.iyi") }}
 FORM = {{ read_file("#{__DIR__}/compat/form.iyi") }}
 COMPRESS = {{ read_file("#{__DIR__}/compat/compress.iyi") }}
 LOOKS = {{ read_file("#{__DIR__}/compat/lookaround.iyi") }}
+PARSED = {{ read_file("#{__DIR__}/compat/parsed.iyi") }}
 STATIC = {{ read_file("#{__DIR__}/compat/static.iyi") }}
 SOCKETS = {{ read_file("#{__DIR__}/compat/websocket.iyi") }}
 WIRES = {{ read_file("#{__DIR__}/compat/socket.iyi") }}
@@ -389,6 +390,7 @@ def carry(project : String, into : String, iyi22 : String, iyi : String, tree : 
   save File.join(into, "compat/crystal.iyi"), CRYSTAL
   save File.join(into, "compat/static.iyi"), STATIC
   save File.join(into, "compat/lookaround.iyi"), LOOKS
+  save File.join(into, "compat/parsed.iyi"), PARSED
   save File.join(into, "compat/exceptions.iyi"), THROWN if rules.throws?
   save File.join(into, "compat/socket.iyi"), WIRES if rules.throws?
   save File.join(into, "compat/form.iyi"), FORM if rules.throws?

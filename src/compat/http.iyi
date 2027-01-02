@@ -5,6 +5,7 @@
 module compat/http
 
 import std/json::{Any, JSON}
+import compat/parsed
 import std/http::{HTTP, HTTPError, Request, Response, Server, TlsStream}
 import std/socket::{IyiSocket, SocketError}
 import std/uri::{Params, URI}
