@@ -4,7 +4,8 @@ module core/context
 
 import std/json
 import std/uri::{URI}
-import compat/http::{HTTPAttachment, HTTPContext, HTTPRequest, HTTPServerResponse, json_text}
+import compat/http::{HTTPAttachment, HTTPContext, HTTPRequest, HTTPServerResponse}
+import compat/parsed::{json_text}
 import radix::{Result}
 import core/param_parser::{ParamParser}
 import core/route::{Route}

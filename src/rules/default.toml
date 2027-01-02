@@ -333,7 +333,7 @@ replace = "Base64.decode("
 id = "caller"
 kind = "auto"
 match = '(^|[ (,=])caller($|[ ),.\[])'
-why = "iyi çağrı yığınını vermez, liste boş gelir"
+why = "iyi çağrı yığınını vermez, yalnız çağrının yeri gelir"
 replace = "$1Compat::Crystal.caller$2"
 
 [[rule]]
@@ -679,7 +679,7 @@ id = "tuple-json"
 kind = "manual"
 match = '\}\.to_json\b'
 why = "`{ad: x}` JSON'a yazılamaz"
-do = "`compat/http`teki `json_text(...)` ya da `derive serializable`lı struct"
+do = "`compat/parsed`deki `json_text(...)` ya da `derive serializable`lı struct"
 
 [[rule]]
 id = "char-zero"

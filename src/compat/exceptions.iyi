@@ -28,13 +28,24 @@ pub class Exception
     {{ [@type.stringify] + @type.ancestors.map { |one| one.stringify } }}
   end
 
-  # shortcut: iyi'nin panic'i izini vermez; verdiğinde burayı doldur.
+  @file : String?
+  @line : Int32 = 0
+
+  # İlk fırlatıldığı yer; yeniden fırlatılınca değişmez.
+  def thrown_at(file : String, line : Int32) : Nil
+    return if @file
+    @file = file
+    @line = line
+  end
+
+  # shortcut: iyi'nin panic'i yığını vermez; yalnız fırlatıldığı yer, tek kare. Yığın gelince doldur.
   def backtrace? : Array(String)?
-    nil
+    file = @file
+    file ? ["#{file}:#{@line}:1 in '???'"] : nil
   end
 
   def backtrace : Array(String)
-    [] of String
+    backtrace? || [] of String
   end
 end
 
@@ -146,7 +157,8 @@ class Pending
   end
 end
 
-pub def throw(error : Exception) : NoReturn
+pub def throw(error : Exception, file : String = __FILE__, line : Int32 = __LINE__) : NoReturn
+  error.thrown_at(file, line)
   text = Pending::INSTANCE.put(error)
   # Yakalayanı yoksa program biter ve nedenini yazar; varsa stderr susar.
   raise text if IyiScheduler.current.proc.nil? || Pending::INSTANCE.depth == 0

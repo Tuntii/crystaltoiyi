@@ -1,6 +1,7 @@
 module route_handler_test
 
-import compat/http::{HTTPContext, HTTPHandler, HTTPHeaders, HTTPRequest, json_text}
+import compat/http::{HTTPContext, HTTPHandler, HTTPHeaders, HTTPRequest}
+import compat/parsed::{json_text}
 import core/exception_handler::{ExceptionHandler}
 import core/exceptions::{MethodNotAllowed}
 import core/filter_handler::{FilterHandler}
