@@ -4,7 +4,8 @@
 # `convert` bunu çıktıya kopyalar.
 module compat/http
 
-import std/json::{JSON}
+import std/json::{Any, JSON}
+import compat/parsed
 import std/http::{HTTP, HTTPError, Request, Response, Server, TlsStream}
 import std/socket::{IyiSocket, SocketError}
 import std/uri::{Params, URI}
@@ -671,6 +672,11 @@ end
 pub abstract class HTTPHandler
   property next : HTTPHandler? = nil
 
+  # `next = ->(context : HTTPContext) { }`: Crystal'de işlev de bir halkadır.
+  def next=(work : HTTPContext -> Nil) : Nil
+    @next = HandlerProc.new(work)
+  end
+
   abstract def call(context : HTTPContext) : Error?
 
   def call_next(context : HTTPContext) : Error?
@@ -680,6 +686,16 @@ pub abstract class HTTPHandler
     context.response.status_code = 404
     context.response.content_type = "text/plain"
     context.response.print "404 Not Found\n"
+    nil
+  end
+end
+
+pub class HandlerProc < HTTPHandler
+  def initialize(@work : HTTPContext -> Nil)
+  end
+
+  def call(context : HTTPContext) : Error?
+    @work.call(context)
     nil
   end
 end

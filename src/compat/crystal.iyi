@@ -12,6 +12,9 @@ import std/tuple
 import std/time::{Time, Span}
 import std/file::{File, FileIO, IOError}
 import std/regex::{Regex}
+import std/term::{Term}
+import std/process::{Process, ProcessResult}
+import std/unicode::{Unicode}
 import std/format::{sprintf}
 import std/option_parser::{OptionParser}
 import std/log::{Log, Entry, MemoryBackend, Severity}
@@ -94,6 +97,14 @@ pub trait Counting
   # Crystal'de blok almayan `times` gezici döner; burada sayıların dizisi.
   def times : Array(Int32)
     (0...self).to_a
+  end
+
+  def upto(last : Int32) : Array(Int32)
+    (self..last).to_a
+  end
+
+  def downto(last : Int32) : Array(Int32)
+    (last..self).to_a.reversed
   end
 
   def upto(last : Int32, & : Int32 -> _) : Nil
@@ -188,6 +199,11 @@ pub trait CrystalFile
   def size : Int64
     File.size(path)
   end
+
+  def truncate(size : Int32 | Int64 = 0) : Nil
+    flush
+    File.truncate(path, size.to_i64)
+  end
 end
 
 impl CrystalFile for FileIO
@@ -224,6 +240,10 @@ end
 pub trait Signed
   def negative? : Bool
     total_nanoseconds < 0
+  end
+
+  def abs : Span
+    negative? ? -self : self
   end
 end
 
@@ -420,6 +440,15 @@ pub trait CrystalText
     gsub(pattern) { |_| replacement.to_s }
   end
 
+  # Crystal'in `downcase` ve `upcase`i: iyi'ninkiler yalnız ASCII harfleri değiştirir.
+  def lowercase : String
+    bytesize == size ? downcase : Unicode.downcase(self)
+  end
+
+  def uppercase : String
+    bytesize == size ? upcase : Unicode.upcase(self)
+  end
+
   # `byte_slice`: o ad iyi'de özel ve sınırı denetlemez.
   def byte_part(from : Int32, count : Int32) : String
     from += bytesize if from < 0
@@ -500,6 +529,13 @@ end
 pub trait SetChanges
   type Elem
 
+  # `std/set` import edilmeden iyi iki kümeyi içeriğiyle karşılaştırmaz.
+  def ==(other : Set(U)) : Bool forall U
+    return false unless size == other.size
+    each { |one| return false unless other.includes?(one) }
+    true
+  end
+
   # nil: zaten vardı.
   def add?(value : Elem) : self?
     add(value) ? self : nil
@@ -533,6 +569,19 @@ end
 pub trait CharText
   def +(text : String) : String
     to_s + text
+  end
+
+  def lowercase : Char
+    Unicode.downcase(self)
+  end
+
+  def uppercase : Char
+    Unicode.upcase(self)
+  end
+
+  # `case bayt when '<'`: Crystal karakterin koduyla karşılaştırır, iyi'de hiç uymazdı.
+  def ===(code : UInt8 | Int32) : Bool
+    ord == code.to_i32
   end
 end
 
@@ -570,6 +619,9 @@ pub trait ArrayText
 
   # Crystal'in `find!`i.
   abstract def must_find(& : Elem -> _) : Elem
+
+  # Crystal'de gezici döner; `join`, `map` gibi sonraki çağrı dizide aynıdır.
+  abstract def each : Array(Elem)
 
   # Crystal'de gezici döner; burada çiftlerin dizisi.
   def each_with_index : Array(Tuple(Elem, Int32))
@@ -613,6 +665,10 @@ end
 
 impl ArrayText for Array(T) forall T
   type Elem = T
+
+  def each : Array(T)
+    self
+  end
 
   def must_find(& : T -> _) : T
     each { |one| return one if yield one }
@@ -868,7 +924,49 @@ pub trait CrystalReading
   end
 end
 
+pub trait CrystalTerminal
+  def tty? : Bool
+    Term.tty?(self)
+  end
+end
+
+impl CrystalTerminal for IyiIO
+end
+
 impl CrystalReading for IyiIO
+end
+
+# `Process::Redirect`; `Pipe` yalnız `Process.new` iledir, burada yok.
+pub enum Redirect
+  Close
+  Inherit
+end
+
+# `Process.run(komut, argümanlar, output: io)`: iyi'ninki çıktıyı döndürür, akış almaz.
+pub class Commands
+  def self.run(command : String, args : Array(String) = [] of String, output : Redirect | IO = Redirect::Close, error : Redirect | IO = Redirect::Close, chdir : String? = nil) : ProcessResult
+    done = Process.run(command, args, chdir: chdir)
+    raise "Error executing process: '#{command}'" unless done.is_a?(ProcessResult)
+    hand(done.stdout, output, STDOUT)
+    hand(done.stderr, error, STDERR)
+    done
+  end
+
+  # `` `komut` ``: kabukla koşar, çıktısını verir.
+  def self.said(line : String) : String
+    io = Memory.new
+    {% if flag?(:windows) %}
+      run("cmd.exe", ["/c", line], output: io, error: Redirect::Inherit)
+    {% else %}
+      run("/bin/sh", ["-c", line], output: io, error: Redirect::Inherit)
+    {% end %}
+    io.to_s
+  end
+
+  private def self.hand(text : String, to : Redirect | IO, own : IO) : Nil
+    return to << text if to.is_a?(IO)
+    own << text if to.inherit?
+  end
 end
 
 # `IO.copy(kaynak, hedef, sınır)`: iyi'ninki sınırı `Int32` ister.
@@ -1033,4 +1131,181 @@ pub trait PartSpans
 end
 
 impl PartSpans for Float64
+end
+
+# `PrettyPrint` ve `pretty_inspect`: satıra sığmayan gruplar en dıştakinden başlayarak bölünür.
+# shortcut: `inspect`i olmayan nesne ve NamedTuple alan alan bölünmez, tek parça yazılır; isteyen proje çıkınca.
+pub class PrettyGroup
+  property breaks : Int32 = 0
+  property broken : Bool = false
+  getter depth : Int32
+
+  def initialize(@depth : Int32)
+  end
+end
+
+pub class PrettyPiece
+  getter text : String
+  getter within : PrettyGroup?
+  getter indent : Int32
+
+  def initialize(@text : String, @within : PrettyGroup? = nil, @indent : Int32 = 0)
+  end
+end
+
+pub class PrettyPrint
+  @pieces : Array(PrettyPiece)
+  @groups : Array(PrettyGroup)
+  @open : Array(PrettyGroup)
+
+  def initialize(@output : String::Builder, @maxwidth : Int32 = 79, @newline : String = "\n", @indent : Int32 = 0)
+    @output_width = @indent
+    @buffer_width = 0
+    first = PrettyGroup.new(0)
+    @pieces = [] of PrettyPiece
+    @groups = [first]
+    @open = [first]
+  end
+
+  def text(obj) : Nil
+    word = obj.to_s
+    return if word.empty?
+    if @pieces.empty?
+      @output << word
+      @output_width += word.size
+    else
+      @pieces << PrettyPiece.new(word)
+      @buffer_width += word.size
+      break_outmost
+    end
+  end
+
+  def breakable(sep : String = " ") : Nil
+    group = @open[-1]
+    if group.broken
+      flush
+      turn(@indent)
+    else
+      group.breaks += 1
+      @pieces << PrettyPiece.new(sep, group, @indent)
+      @buffer_width += sep.size
+      break_outmost
+    end
+  end
+
+  def comma : Nil
+    text ","
+    breakable
+  end
+
+  # Crystal'de adı `group`; o ad iyi'de ayrılmış.
+  def cluster(indent : Int32 = 0, open_obj : String = "", close_obj : String = "", & : -> _) : Nil
+    text open_obj
+    made = PrettyGroup.new(@open[-1].depth + 1)
+    @open << made
+    @groups << made
+    @indent += indent
+    yield
+    @indent -= indent
+    @open.pop
+    @groups.delete(made) if made.breaks == 0
+    text close_obj
+  end
+
+  def nest(indent : Int32 = 1, & : -> _) : Nil
+    @indent += indent
+    yield
+    @indent -= indent
+  end
+
+  def flush : Nil
+    @pieces.each { |piece| put(piece) }
+    @pieces.clear
+    @buffer_width = 0
+  end
+
+  private def turn(indent : Int32) : Nil
+    @output << @newline << " " * indent
+    @output_width = indent
+  end
+
+  private def put(piece : PrettyPiece) : Nil
+    group = piece.within
+    if group && group.broken
+      turn(piece.indent)
+    else
+      @output << piece.text
+      @output_width += piece.text.size
+    end
+    group.breaks -= 1 if group
+  end
+
+  # Sığana dek en dıştaki grubu böler ve onun son bölme yerine kadarını yazar.
+  private def break_outmost : Nil
+    while @maxwidth < @output_width + @buffer_width
+      wide = @groups.select { |one| one.breaks > 0 }.min_by? { |one| one.depth }
+      return if wide.nil?
+      wide.broken = true
+      @groups.delete(wide)
+      while wide.breaks > 0 || (!@pieces.empty? && @pieces[0].within.nil?)
+        piece = @pieces.shift
+        @buffer_width -= piece.text.size
+        put(piece)
+      end
+    end
+  end
+end
+
+pub trait Pretty
+  def pretty_print(pp : PrettyPrint) : Nil
+    pp.text(inspect)
+  end
+
+  def pretty_inspect(width : Int32 = 79, newline : String = "\n", indent : Int32 = 0) : String
+    String.build do |io|
+      printer = PrettyPrint.new(io, width, newline, indent)
+      pretty_print(printer)
+      printer.flush
+    end
+  end
+end
+
+impl Pretty for Object
+end
+
+pub trait PrettyList
+  def pretty_print(pp : PrettyPrint) : Nil
+    pp.cluster(1, "[", "]") do
+      each_with_index do |one, index|
+        pp.comma if index > 0
+        one.pretty_print(pp)
+      end
+    end
+  end
+end
+
+impl PrettyList for Array(T) forall T
+end
+
+pub trait PrettyTable
+  def pretty_print(pp : PrettyPrint) : Nil
+    pp.cluster(1, "{", "}") do
+      first = true
+      each do |key, value|
+        pp.comma unless first
+        first = false
+        pp.cluster do
+          key.pretty_print(pp)
+          pp.text " =>"
+          pp.nest do
+            pp.breakable
+            value.pretty_print(pp)
+          end
+        end
+      end
+    end
+  end
+end
+
+impl PrettyTable for Hash(K, V) forall K, V
 end

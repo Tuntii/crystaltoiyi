@@ -16,7 +16,15 @@ pub def mask(source : String) : String
   Masker.new(source.bytes).run
 end
 
+# Regex sabitlerinin yerleri: ilk `/` (ya da `%r`) ve kapanıştan sonraki bayt.
+pub def regexes(source : String) : Array(Tuple(Int32, Int32))
+  masker = Masker.new(source.bytes)
+  masker.run
+  masker.regexes
+end
+
 class Masker
+  getter regexes : Array(Tuple(Int32, Int32))
   @src : Array(UInt8)
   @out : Array(UInt8)
   @at : Int32
@@ -26,6 +34,7 @@ class Masker
     @out = [] of UInt8
     @at = 0
     @heredocs = [] of String
+    @regexes = [] of Tuple(Int32, Int32)
   end
 
   def run : String
@@ -71,8 +80,10 @@ class Masker
       elsif c == '%' && percent_open
         percent
       elsif c == '/' && regex_here?
+        from = @at
         keep
         text('/', '/')
+        @regexes << {from, @at}
       elsif c == '<' && peek(1) == '<' && peek(2) == '-'
         heredoc_start
       elsif c == '{'
@@ -135,6 +146,7 @@ class Masker
 
   private def percent : Nil
     kind = peek(1)
+    from = @at
     keep
     keep if "wiqQrx".includes?(kind.to_s)
     open = peek
@@ -147,6 +159,7 @@ class Masker
             else          open
             end
     text(open, close, "wiq".includes?(kind.to_s))
+    @regexes << {from, @at} if kind == 'r'
   end
 
   # Önünde bir değer varsa `/` bölmedir.

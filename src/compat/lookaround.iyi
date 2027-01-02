@@ -1,0 +1,637 @@
+# iyi'nin regex'i ileri ve geri bakmayı (`(?=`, `(?!`, `(?<=`, `(?<!`), geri başvuruyu (`\1`) ve
+# geri dönmeyen grubu reddeder. Crystal'in (PCRE2) deseni değiştirilmeden burada, geri dönerek aranır.
+# Karakter sınıflarını iyi'nin regex'i okur. Arama üstel sürebilir; PCRE2'deki sınır burada yoktur.
+module compat/lookaround
+
+import std/text
+import std/regex::{Regex}
+
+enum Op
+  One
+  Split
+  Jump
+  Save
+  Edge
+  Look
+  Hold
+  Same
+  Mark
+  Again
+  Done
+end
+
+# Tek karakteri tanır.
+class Atom
+  @ascii : Array(Bool)
+  @rest : Regex
+
+  def initialize(source : String)
+    rest = Regex.new(source)
+    @rest = rest
+    @ascii = Array(Bool).new(128) { |code| rest.match?(code.chr.to_s) }
+  end
+
+  def has?(text : String, at : Int32, width : Int32) : Bool
+    width == 1 && text.byte_at(at) < 128_u8 ? @ascii[text.byte_at(at).to_i32] : @rest.match?(text[at, width])
+  end
+end
+
+class Step
+  getter op : Op
+  property x : Int32
+  property y : Int32
+  getter atom : Atom?
+  getter mark : Char
+  getter behind : Bool
+  getter negative : Bool
+
+  def initialize(@op : Op, @x : Int32 = 0, @y : Int32 = 0, @atom : Atom? = nil, @mark : Char = ' ', @behind : Bool = false, @negative : Bool = false)
+  end
+end
+
+enum Kind
+  One
+  Seq
+  Either
+  Group
+  Repeat
+  Look
+  Hold
+  Edge
+  Same
+end
+
+class Node
+  getter kind : Kind
+  getter parts : Array(Node)
+  property step : Step?
+  property index : Int32
+  property least : Int32
+  property most : Int32
+  property lazy : Bool
+
+  def initialize(@kind : Kind, @parts : Array(Node) = [] of Node, @step : Step? = nil)
+    @index = 0
+    @least = 0
+    @most = 0
+    @lazy = false
+  end
+end
+
+class Reader
+  @chars : Array(Char)
+  @at : Int32
+  @fold : Bool
+  @lines : Bool
+  @dotall : Bool
+  @spaced : Bool
+  getter names : Array(String)
+
+  def initialize(@source : String, options : String)
+    @chars = @source.chars
+    @at = 0
+    @fold = options.includes?("i")
+    @lines = options.includes?("m")
+    @dotall = @lines
+    @spaced = options.includes?("x")
+    @names = [""]
+  end
+
+  def read : Node
+    made = either
+    fail("unmatched )") if @at < @chars.size
+    made
+  end
+
+  private def fail(why : String) : NoReturn
+    raise "regex: #{why} in /#{@source}/"
+  end
+
+  private def peek(ahead : Int32 = 0) : Char
+    @at + ahead < @chars.size ? @chars[@at + ahead] : '\0'
+  end
+
+  private def over? : Bool
+    @at >= @chars.size
+  end
+
+  private def take?(wanted : String) : Bool
+    return false unless @chars[@at, wanted.size].join("") == wanted
+    @at += wanted.size
+    true
+  end
+
+  private def read_to(close : Char) : String
+    from = @at
+    while !over? && peek != close
+      @at += 1
+    end
+    fail("missing #{close}") if over?
+    @at += 1
+    @chars[from...@at - 1].join("")
+  end
+
+  # Grup içinde açılan `(?i)` grupla biter.
+  private def either : Node
+    fold, lines, dotall, spaced = @fold, @lines, @dotall, @spaced
+    ways = [sequence]
+    while !over? && peek == '|'
+      @at += 1
+      ways << sequence
+    end
+    @fold, @lines, @dotall, @spaced = fold, lines, dotall, spaced
+    ways.size == 1 ? ways[0] : Node.new(Kind::Either, ways)
+  end
+
+  private def sequence : Node
+    parts = [] of Node
+    while true
+      skip if @spaced
+      break if over? || peek == '|' || peek == ')'
+      part = atom
+      next unless part
+      skip if @spaced
+      parts << repeated(part)
+    end
+    Node.new(Kind::Seq, parts)
+  end
+
+  private def skip : Nil
+    while !over? && (peek.ascii_whitespace? || peek == '#')
+      if peek == '#'
+        while !over? && peek != '\n'
+          @at += 1
+        end
+      else
+        @at += 1
+      end
+    end
+  end
+
+  private def repeated(part : Node) : Node
+    while !over?
+      least, most = 0, -1
+      case peek
+      when '*' then @at += 1
+      when '+'
+        @at += 1
+        least = 1
+      when '?'
+        @at += 1
+        most = 1
+      when '{'
+        found = Regex.new("^\\{([0-9]+)(,?)([0-9]*)\\}").match(@chars[@at..-1].join(""))
+        return part unless found
+        @at += found[0].size
+        least = found[1].to_i
+        most = found[3].empty? ? (found[2].empty? ? least : -1) : found[3].to_i
+      else
+        return part
+      end
+      made = Node.new(Kind::Repeat, [part])
+      made.least = least
+      made.most = most
+      made.lazy = take?("?")
+      part = !made.lazy && take?("+") ? Node.new(Kind::Hold, [made]) : made
+    end
+    part
+  end
+
+  private def one(source : String) : Node
+    flags = "#{@fold ? "i" : ""}#{@dotall ? "s" : ""}"
+    Node.new(Kind::One, step: Step.new(Op::One, atom: Atom.new(flags.empty? ? source : "(?#{flags}:#{source})")))
+  end
+
+  private def edge(mark : Char) : Node
+    Node.new(Kind::Edge, step: Step.new(Op::Edge, mark: mark))
+  end
+
+  private def same(index : Int32) : Node
+    Node.new(Kind::Same, step: Step.new(Op::Same, x: index, negative: @fold))
+  end
+
+  private def atom : Node?
+    c = peek
+    @at += 1
+    case c
+    when '(' then bracket
+    when '[' then one(set)
+    when '.' then one(".")
+    when '^' then edge(@lines ? '^' : 'A')
+    when '$' then edge(@lines ? '$' : 'Z')
+    when '\\' then escape
+    when '*', '+', '?' then fail("nothing to repeat")
+    else one(Regex.escape(c.to_s))
+    end
+  end
+
+  private def set : String
+    from = @at - 1
+    @at += 1 if peek == '^'
+    @at += 1 if peek == ']'
+    while !over? && peek != ']'
+      if peek == '\\'
+        @at += 2
+      elsif peek == '[' && peek(1) == ':'
+        read_to(']')
+      else
+        @at += 1
+      end
+    end
+    fail("unterminated class") if over?
+    @at += 1
+    @chars[from...@at].join("")
+  end
+
+  private def escape : Node
+    c = peek
+    @at += 1
+    case c
+    when 'A', 'z', 'Z', 'b', 'B' then edge(c)
+    when 'h' then one("[ \\t]")
+    when 'K', 'G', 'R', 'X', 'Q', 'g' then fail("\\#{c} is not supported")
+    when 'k'
+      close = peek == '{' ? '}' : peek == '\'' ? '\'' : '>'
+      @at += 1
+      name = read_to(close)
+      same(@names.index(name) || fail("no group named #{name}"))
+    when 'x', 'p', 'P'
+      from = @at
+      if peek == '{'
+        read_to('}')
+      else
+        @at += c == 'x' ? 2 : 1
+      end
+      one("\\#{c}#{@chars[from...@at].join("")}")
+    else
+      if '1' <= c <= '9'
+        number = c.to_s
+        while peek.ascii_number?
+          number += peek.to_s
+          @at += 1
+        end
+        return same(number.to_i)
+      end
+      one("\\#{c}")
+    end
+  end
+
+  private def bracket : Node?
+    return captured("") unless peek == '?'
+    return look(false, false) if take?("?=")
+    return look(false, true) if take?("?!")
+    return look(true, false) if take?("?<=")
+    return look(true, true) if take?("?<!")
+    return captured(read_to('>')) if take?("?<") || take?("?P<")
+    return closed(Kind::Hold) if take?("?>")
+    return closed(Kind::Seq) if take?("?:")
+    if take?("?#")
+      read_to(')')
+      return nil
+    end
+    flags(true)
+  end
+
+  private def flags(on : Bool) : Node?
+    fold, lines, dotall, spaced = @fold, @lines, @dotall, @spaced
+    @at += 1
+    while true
+      c = peek
+      @at += 1
+      case c
+      when '-' then on = false
+      when 'i' then @fold = on
+      when 'm' then @lines = on
+      when 's' then @dotall = on
+      when 'x' then @spaced = on
+      when ')' then return nil
+      when ':'
+        made = closed(Kind::Seq)
+        @fold, @lines, @dotall, @spaced = fold, lines, dotall, spaced
+        return made
+      else fail("unknown group")
+      end
+    end
+  end
+
+  private def closed(kind : Kind) : Node
+    made = Node.new(kind, [either])
+    fail("missing )") if over?
+    @at += 1
+    made
+  end
+
+  private def captured(name : String) : Node
+    index = @names.size
+    @names << name
+    made = closed(Kind::Group)
+    made.index = index
+    made
+  end
+
+  private def look(behind : Bool, negative : Bool) : Node
+    made = closed(Kind::Look)
+    made.step = Step.new(Op::Look, behind: behind, negative: negative)
+    made
+  end
+end
+
+pub class LookaroundRegex
+  @steps : Array(Step)
+  @groups : Int32
+  @size : Int32
+  @names : Regex
+  getter source : String
+
+  def initialize(@source : String, options : String = "")
+    reader = Reader.new(@source, options)
+    tree = reader.read
+    @steps = [] of Step
+    @groups = reader.names.size
+    @size = @groups * 2
+    # `MatchData` adları bir desenden okur.
+    @names = Regex.new(reader.names[1..-1].map { |name| name.empty? ? "()" : "(?<#{name}>)" }.join(""))
+    write(tree)
+    add(Op::Done)
+  end
+
+  private def add(op : Op, x : Int32 = 0) : Step
+    made = Step.new(op, x)
+    @steps << made
+    made
+  end
+
+  private def write(node : Node) : Nil
+    case node.kind
+    when Kind::Seq   then node.parts.each { |part| write(part) }
+    when Kind::Group
+      add(Op::Save, node.index * 2)
+      write(node.parts[0])
+      add(Op::Save, node.index * 2 + 1)
+    when Kind::Either
+      ends = [] of Step
+      node.parts.each_with_index do |part, index|
+        if index == node.parts.size - 1
+          write(part)
+        else
+          fork = add(Op::Split, @steps.size + 1)
+          write(part)
+          ends << add(Op::Jump)
+          fork.y = @steps.size
+        end
+      end
+      ends.each { |jump| jump.x = @steps.size }
+    when Kind::Repeat then repeat(node)
+    when Kind::Hold
+      hold = add(Op::Hold)
+      write(node.parts[0])
+      add(Op::Done)
+      hold.y = @steps.size
+    else
+      if step = node.step
+        @steps << step_copy(step)
+        made = @steps[-1]
+        if node.kind == Kind::Look
+          write(node.parts[0])
+          add(Op::Done)
+          made.y = @steps.size
+        end
+      end
+    end
+  end
+
+  private def step_copy(step : Step) : Step
+    Step.new(step.op, step.x, step.y, step.atom, step.mark, step.behind, step.negative)
+  end
+
+  private def repeat(node : Node) : Nil
+    node.least.times { write(node.parts[0]) }
+    forks = [] of Step
+    if node.most < 0
+      mark = @size
+      @size += 1
+      start = @steps.size
+      forks << add(Op::Split, @steps.size + 1)
+      add(Op::Mark, mark)
+      write(node.parts[0])
+      again = add(Op::Again, start)
+      again.y = mark
+    else
+      (node.most - node.least).times do
+        forks << add(Op::Split, @steps.size + 1)
+        write(node.parts[0])
+      end
+    end
+    forks.each do |fork|
+      body = fork.x
+      fork.x = node.lazy ? @steps.size : body
+      fork.y = node.lazy ? body : @steps.size
+    end
+  end
+
+  private def width(text : String, at : Int32) : Int32
+    first = text.byte_at(at)
+    wide = first < 0xC0_u8 ? 1 : first < 0xE0_u8 ? 2 : first < 0xF0_u8 ? 3 : 4
+    at + wide > text.bytesize ? 1 : wide
+  end
+
+  private def word?(text : String, at : Int32) : Bool
+    return false if at < 0 || at >= text.bytesize
+    byte = text.byte_at(at)
+    byte < 128_u8 && (byte.to_i32.chr.ascii_alphanumeric? || byte == 95_u8)
+  end
+
+  private def edge?(mark : Char, text : String, at : Int32) : Bool
+    last = text.bytesize
+    case mark
+    when 'A' then at == 0
+    when 'z' then at == last
+    when 'Z' then at == last || (at == last - 1 && text.byte_at(at) == 10_u8)
+    when '^' then at == 0 || (at < last && text.byte_at(at - 1) == 10_u8)
+    when '$' then at == last || text.byte_at(at) == 10_u8
+    else (word?(text, at - 1) != word?(text, at)) == (mark == 'b')
+    end
+  end
+
+  private def looks?(step : Step, text : String, at : Int32, from : Int32, slots : Array(Int32)) : Bool
+    return run(text, from, at, slots, -1) >= 0 unless step.behind
+    start = at
+    while start >= 0
+      return true if run(text, from, start, slots, at) >= 0
+      start -= 1
+      while start > 0 && (text.byte_at(start) & 0xC0_u8) == 0x80_u8
+        start -= 1
+      end
+    end
+    false
+  end
+
+  # Eşleşmenin bittiği yer, yoksa -1. `must`: tam orada bitmeli (geri bakma).
+  private def run(text : String, pc : Int32, at : Int32, slots : Array(Int32), must : Int32) : Int32
+    waiting = [] of Tuple(Int32, Int32, Array(Int32))
+    held = slots.dup
+    while true
+      step = @steps[pc]
+      fits = true
+      pc += 1
+      case step.op
+      when Op::One
+        atom = step.atom
+        fits = false
+        if atom && at < text.bytesize
+          wide = width(text, at)
+          fits = atom.has?(text, at, wide)
+          at += wide
+        end
+      when Op::Split
+        waiting << {step.y, at, held}
+        pc = step.x
+      when Op::Jump then pc = step.x
+      when Op::Save, Op::Mark
+        held = held.dup
+        held[step.x] = at
+      when Op::Again
+        # Boş geçen tur döngüyü bitirir.
+        pc = step.x unless held[step.y] == at
+      when Op::Edge then fits = edge?(step.mark, text, at)
+      when Op::Same
+        from, stop = held[step.x * 2]? || -1, held[step.x * 2 + 1]? || -1
+        fits = false
+        if from >= 0 && stop >= from && at + stop - from <= text.bytesize
+          was, now = text[from, stop - from], text[at, stop - from]
+          fits = was == now || (step.negative && was.downcase == now.downcase)
+          at += stop - from
+        end
+      when Op::Look
+        kept = held.dup
+        fits = looks?(step, text, at, pc, kept) != step.negative
+        held = kept unless step.negative
+        pc = step.y
+      when Op::Hold
+        kept = held.dup
+        stop = run(text, pc, at, kept, -1)
+        fits = stop >= 0
+        at = stop
+        held = kept
+        pc = step.y
+      when Op::Done
+        if must < 0 || at == must
+          held.each_with_index { |value, index| slots[index] = value }
+          return at
+        end
+        fits = false
+      end
+      next if fits
+      return -1 if waiting.empty?
+      pc, at, held = waiting.pop
+    end
+  end
+
+  # `pos` bayttır, iyi'nin `Regex#match`indeki gibi.
+  def match(text : String, pos : Int32 = 0) : Std::Regex::Regex::MatchData?
+    while pos <= text.bytesize
+      slots = Array(Int32).new(@size, -1)
+      stop = run(text, 0, pos, slots, -1)
+      if stop >= 0
+        slots[0] = pos
+        slots[1] = stop
+        return Std::Regex::Regex::MatchData.new(@names, text, slots[0, @groups * 2])
+      end
+      pos += pos < text.bytesize ? width(text, pos) : 1
+    end
+    nil
+  end
+
+  def matches?(text : String) : Bool
+    !match(text).nil?
+  end
+
+  def ===(text : String) : Bool
+    matches?(text)
+  end
+
+  def =~(text : String) : Int32?
+    found = match(text)
+    found ? found.byte_begin : nil
+  end
+
+  def all(text : String) : Array(Std::Regex::Regex::MatchData)
+    made = [] of Std::Regex::Regex::MatchData
+    pos = 0
+    while found = match(text, pos)
+      made << found
+      pos = found.byte_end
+      pos += pos < text.bytesize ? width(text, pos) : 1 if pos == found.byte_begin
+    end
+    made
+  end
+
+  def split(text : String) : Array(String)
+    made = [] of String
+    from = pos = 0
+    while pos < text.bytesize && (found = match(text, pos))
+      stop = found.byte_end
+      if stop == from
+        pos = stop + width(text, stop)
+        next
+      end
+      made << text[from, found.byte_begin - from]
+      (1...@groups).each do |index|
+        group = found[index]?
+        made << group if group
+      end
+      from = pos = stop
+    end
+    made << text[from, text.bytesize - from]
+    made
+  end
+end
+
+pub trait LookaroundText
+  def match(pattern : LookaroundRegex, pos : Int32 = 0) : Std::Regex::Regex::MatchData?
+    pattern.match(self, pos)
+  end
+
+  def matches?(pattern : LookaroundRegex) : Bool
+    pattern.matches?(self)
+  end
+
+  def =~(pattern : LookaroundRegex) : Int32?
+    pattern =~ self
+  end
+
+  def split(pattern : LookaroundRegex) : Array(String)
+    pattern.split(self)
+  end
+
+  def scan(pattern : LookaroundRegex) : Array(Std::Regex::Regex::MatchData)
+    pattern.all(self)
+  end
+
+  def gsub(pattern : LookaroundRegex, & : String, Std::Regex::Regex::MatchData -> String) : String
+    made = ""
+    from = 0
+    pattern.all(self).each do |found|
+      made += self[from, found.byte_begin - from] + (yield found[0], found)
+      from = found.byte_end
+    end
+    made + self[from, bytesize - from]
+  end
+
+  def gsub(pattern : LookaroundRegex, replacement : String) : String
+    gsub(pattern) { |_, found| found.expand(replacement) }
+  end
+
+  def sub(pattern : LookaroundRegex, & : String, Std::Regex::Regex::MatchData -> String) : String
+    found = pattern.match(self)
+    return self unless found
+    self[0, found.byte_begin] + (yield found[0], found) + self[found.byte_end, bytesize - found.byte_end]
+  end
+
+  def sub(pattern : LookaroundRegex, replacement : String) : String
+    sub(pattern) { |_, found| found.expand(replacement) }
+  end
+end
+
+impl LookaroundText for String
+end

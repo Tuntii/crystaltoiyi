@@ -131,3 +131,8 @@ test "a key that was just given its type" do
   said = "expected argument #1 to 'Hash(String, Int32)#[]=' to be String, not (Int32 | String)"
   assert_eq("  all[now.as(String)] = 1", guesses({"a" => "  all[now] = 1"}, "a", said, 1, 7)[0].text)
 end
+
+test "a constant inside another module's class" do
+  files = {"a" => "module a\n\nx = A::B::Mode::RED", "b" => "module b\n\npub class Mode\n  RED = 1\nend"}
+  assert_eq("module a\n\nimport b::{Mode}\n\nx = Mode::RED", guesses(files, "a", "undefined constant A::B::Mode::RED", 3, 5)[0].text)
+end

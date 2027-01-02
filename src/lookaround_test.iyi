@@ -1,0 +1,41 @@
+module lookaround_test
+
+import compat/lookaround::{LookaroundRegex}
+
+def first(source : String, text : String, options : String = "") : String?
+  found = LookaroundRegex.new(source, options).match(text)
+  found ? found[0] : nil
+end
+
+test "looking ahead and behind takes no text" do
+  assert_eq(["a\\|b", "c", ""], "a\\|b|c|".split(LookaroundRegex.new("(?<!\\\\)\\|")))
+  assert_eq(nil, first("^`{3,}(?!.*`)|^~{3,}", "``` a`b"))
+  assert_eq("````", first("^`{3,}(?!.*`)|^~{3,}", "```` ruby"))
+  assert_eq("~~~", first("^`{3,}(?!.*`)|^~{3,}", "~~~ a`b"))
+  assert_eq("```", first("^(?:`{3,}|~{3,})(?= *$)", "```  "))
+  assert_eq(nil, first("^(?:`{3,}|~{3,})(?= *$)", "``` a"))
+  assert_eq("1,234,567", "1234567".gsub(LookaroundRegex.new("(?<=\\d)(?=(\\d{3})+$)"), ","))
+end
+
+test "a failed look gives back what the count took" do
+  assert_eq("aa", first("a+(?=ab)", "aaab"))
+  assert_eq(nil, first("a++ab", "aaab"))
+  assert_eq(nil, first("(?>a+)ab", "aaab"))
+  assert_eq("a", first("a+?(?!b)", "aab"))
+end
+
+test "groups, names, references and flags" do
+  found = LookaroundRegex.new("(?<quote>['\"])(.*?)\\1(?!x)").match("say 'é \"b\" c' d")
+  assert(!found.nil?)
+  if found
+    assert_eq("é \"b\" c", found[2])
+    assert_eq("'", found["quote"])
+    assert_eq("say ", found.pre_match)
+  end
+  assert_eq("Ab", first("a b (?= C )  # not", "xAbc", "ix"))
+  assert_eq("b\nc", first("^b.c$(?!z)", "a\nb\nc\nd", "m"))
+  assert_eq("b", first("^b$(?!z)", "b\n"))
+  assert_eq("xyxy", first("(?:(x)|(y))*(?=z)", "xyxyz"))
+  assert_eq("", first("(?:a*)*(?=b)", "b"))
+  assert_eq("ö", first("[^\\x{61}-\\x{7a}](?<=ö)", "aö"))
+end

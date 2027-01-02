@@ -27,11 +27,13 @@ test "a function left unexported is still found by its full name" do
   root = File.tempfile("c2i")
   File.delete(root)
   Dir.mkdir_p(File.join(root, "src"))
-  Dir.mkdir_p(File.join(root, "out"))
-  File.write(File.join(root, "src/a.cr"), "module A\n  def go(x)\n  end\nend")
-  File.write(File.join(root, "out/a_all.iyi"), "module a_all\n\ndef go(x)\nend")
+  Dir.mkdir_p(File.join(root, "out/compat"))
+  File.write(File.join(root, "src/a.cr"), "module A\n  def go(x)\n  end\n  class Node\n  end\nend")
+  File.write(File.join(root, "out/compat/b.iyi"), "module compat/b\n\nclass Node\nend")
+  File.write(File.join(root, "out/a_all.iyi"), "module a_all\n\ndef go(x)\nend\n\npub class Node\nend")
   found = names(File.join(root, "src"), File.join(root, "out"))
-  ["src/a.cr", "out/a_all.iyi"].each { |path| File.delete(File.join(root, path)) }
-  ["src", "out", ""].each { |path| Dir.delete(File.join(root, path)) }
+  ["src/a.cr", "out/a_all.iyi", "out/compat/b.iyi"].each { |path| File.delete(File.join(root, path)) }
+  ["src", "out/compat", "out", ""].each { |path| Dir.delete(File.join(root, path)) }
   assert_eq("a_all::go", found.calls["A.go"]?)
+  assert_eq("a_all::Node", found.types["A::Node"]?)
 end

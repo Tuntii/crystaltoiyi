@@ -162,7 +162,7 @@ def index(tours):
 <h2>Projects</h2>
 <p>Open a project for every module, every test file and every compiler message.</p>
 {table("Projects", ["Project", "Modules that compile", "", "Smoke test", "Original tests that pass", ""], [project(p) for p in last["projects"]])}
-<p class="soft">The smoke test links every module that compiles into one program and starts it; "in part" means some modules were left out because they do not compile. For Kemal it also sends real requests: routes, static files, server-sent events and WebSocket. Tests that do not compile count as not passing. Project versions are pinned, so a number changes only when the tool does.</p>
+<p class="soft">The smoke test links every module that compiles into one program and starts it; "in part" means some modules were left out because they do not compile. A module that is a command-line program and needs arguments is started on its own, next to its Crystal original. For Kemal it also sends real requests: routes, static files, server-sent events and WebSocket. Tests that do not compile count as not passing. Project versions are pinned, so a number changes only when the tool does.</p>
 <h2>Crystal and iyi, side by side</h2>
 <p>The same program, written in Crystal and converted by the tool. Processor time of the best of 11 rounds, lower is better.</p>
 {program_table(last)}

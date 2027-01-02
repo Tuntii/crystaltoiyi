@@ -1,0 +1,33 @@
+module gather_test
+
+import gather::{gathered, homed, indented}
+
+test "a class with members in two files becomes one, with its namespaces" do
+  made = gathered({
+    "a.cr" => "module T\n  class C\n    def self.up?\n      1\n    end\n  end\nend\n",
+    "b.cr" => "class T::C\n  def initialize(@a : Int32)\n  end\nend\n",
+    "c.cr" => "class T::C\n  VERSION = 1\n  class D\n    def x\n    end\n  end\nend\n",
+  })
+  assert_eq(["a.cr", "b.cr", "c.cr"], made.keys.sorted)
+  assert_eq("module T\nend\n", made["a.cr"])
+  assert_eq("class T::C\n  VERSION = 1\n  class D\n    def x\n    end\n  end\n\n  def initialize(@a : Int32)\n  end\n\n  def self.up?\n    1\n  end\nend\n", made["b.cr"])
+  assert(gathered({"a.cr" => "class A\n  def x\n  end\nend", "b.cr" => "class A\n  def y\n  end\nend"}).empty?)
+end
+
+test "a class function called by its module finds the class" do
+  texts = {"t/c_all" => "module t/c_all\n\npub class C\n  def self.up?\n  end\nend\n\npub def go\n  T::CAll.up? || T::CAll.go\nend", "u" => "module u\n\nx = T::CAll.up?"}
+  homed(texts, {"t/c_all" => "T::CAll", "u" => "U"})
+  assert_includes(texts["t/c_all"], "  C.up? || T::CAll.go")
+  assert_eq("module u\n\nimport t/c_all::{C}\n\nx = C.up?", texts["u"])
+end
+
+test "a macro's body moves inside it" do
+  given = "class C\n  {% for one in [1] %}\n{% if x %}\ndef y\nend\n{% end %}\n  {% end %}\n  {% if a %}\n    b\n  {% end %}\nend"
+  assert_eq("class C\n  {% for one in [1] %}\n    {% if x %}\n    def y\n    end\n    {% end %}\n  {% end %}\n  {% if a %}\n    b\n  {% end %}\nend", indented(given))
+end
+
+test "a macro's else stays with its if" do
+  kept = "class C\n  {% if a %}\n    b\n  {% else %}\n    c\n  {% end %}\nend"
+  assert_eq(kept, indented(kept))
+  assert_eq(kept, indented("class C\n  {% if a %}\n  b\n  {% else %}\n  c\n  {% end %}\nend"))
+end

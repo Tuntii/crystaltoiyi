@@ -89,6 +89,8 @@ pub def names(source : String, written : String) : Names
   types = {} of String => Array(String)
   calls = {} of String => String
   iyi_files(written).each do |path|
+    # Uyum paketlerinin iç adları (`Node`) projeninkini gölgelemesin.
+    next if path.gsub("\\", "/").includes?("/compat/")
     # Çıktının yanına konmuş testler ve çalıştırdıkları programlar projenin adları değildir.
     next if path.ends_with?("_test.iyi") || path.ends_with?("_run.iyi")
     text = source?(path)

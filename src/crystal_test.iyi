@@ -1,12 +1,14 @@
 module crystal_test
 
+import std/json::{JSON}
+import compat/parsed
 import std/log::{Log}
 import std/time::{Time}
 import std/slice::{Bytes}
 import std/file::{File}
 import std/io::{Memory}
 import std/regex
-import compat/crystal::{AtomicRef, CharReader, CrystalIO, CustomIO, Escapes, Files, Lock, CommandOptions, Timing, nap}
+import compat/crystal::{AtomicRef, CharReader, Commands, CrystalIO, CustomIO, Escapes, Files, Lock, CommandOptions, Timing, nap}
 import compat/exceptions::{Exception, ArgumentError, Foreign, KeyError, attempt, raised, throw}
 
 class Counter < CustomIO
@@ -340,4 +342,84 @@ end
 test "a class's name inside initialize leaves its fields certain" do
   assert_eq(1, NamedEarly.new(1).a + 0)
   assert_eq("NamedEarly", NamedEarly.new(1).class_name)
+end
+
+def escapes?(text : String) : Bool
+  text.each_byte do |byte|
+    case byte
+    when '&', '<' then return true
+    end
+  end
+  false
+end
+
+test "a byte is matched by the character it is" do
+  assert(escapes?("a<b"))
+  assert(!escapes?("ab"))
+  assert('a' === 97)
+  assert('a' === 'a')
+end
+
+test "case changes past ASCII" do
+  assert_eq("αγω tol", "ΑΓΩ TOL".lowercase)
+  assert_eq("ТОЛ", "тол".uppercase)
+  assert_eq('ö', 'Ö'.lowercase)
+end
+
+test "a file grows to the size asked, each without a block joins" do
+  path = Files.tempname("c2i", ".bin")
+  Files.open(path, "w", &.truncate(5))
+  assert_eq(5_i64, File.size(path))
+  File.delete(path)
+  assert_eq("a,b", ["a", "b"].each.join(','))
+end
+
+test "sets and hashes are compared by what they hold" do
+  assert(["a", "b"].to_set == ["b", "a"].to_set)
+  assert(!(["a"].to_set != ["a"].to_set))
+  assert(["a"].to_set != ["b"].to_set)
+  assert({"a" => [1]} == {"a" => [1_i64]})
+  assert(!({"a" => 1} == {"b" => 1}))
+end
+
+test "a command writes where it is told" do
+  said = Memory.new
+  assert(Commands.run("git", ["--version"], output: said).success?)
+  assert_includes(said.to_s, "git version")
+  assert_eq("c2i", Commands.said("echo c2i").strip)
+  assert(attempt { Commands.run("c2i-no-such-program") }.is_a?(Exception))
+  assert(!said.closed? && !STDOUT.tty?)
+end
+
+test "a parsed value equals what it holds, both ways" do
+  held = JSON.parse(%({"s":"x","i":1,"f":1.5,"b":true,"l":[1,"x"],"h":{"k":1}}))
+  assert(held["s"] == "x" && "x" == held["s"] && "y" != held["s"] && !("x" == held["i"]))
+  assert(held["i"] == 1 && 1 == held["i"] && 1_i64 == held["i"] && 1.5 == held["f"] && true == held["b"])
+  assert([1] != held["l"] && {"k" => 1} == held["h"] && held["l"] == held["l"])
+end
+
+test "a value too long for the line is broken from the outside in" do
+  assert_eq("[1, 2, 3]", [1, 2, 3].pretty_inspect)
+  assert_eq("[[1, 2],\n [3, 4]]", [[1, 2], [3, 4]].pretty_inspect(width: 10))
+  assert_eq("{\"a\" => 1,\n \"b\" => 2}", {"a" => 1, "b" => 2}.pretty_inspect(width: 12))
+  assert_eq("\"x\"", "x".pretty_inspect)
+end
+
+test "counting without a block gives the numbers" do
+  assert_eq([0, 1, 2], 0.upto(2).to_a)
+  assert_eq([2, 1], 2.downto(1).to_a)
+  assert_eq(["0", "1"], 2.times.map { |one| one.to_s }.to_a)
+  assert(0.upto(-1).empty?)
+end
+
+test "counting without a block gives the numbers" do
+  assert_eq([0, 1, 2], 0.upto(2).to_a)
+  assert_eq([2, 1], 2.downto(1).to_a)
+  assert(0.upto(-1).empty?)
+end
+
+test "how far apart two times are" do
+  early = Time.utc(2027, 1, 2)
+  assert((early - (early + 2.seconds)).abs == 2.seconds)
+  assert(2.seconds.abs == 2.seconds)
 end

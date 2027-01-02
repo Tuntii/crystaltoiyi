@@ -10,7 +10,7 @@ import std/regex::{Regex}
 import std/file::{File}
 import std/dir::{Dir}
 import std/process::{Process, ProcessResult}
-import mask::{mask, source?}
+import mask::{mask, regexes, source?}
 import rules::{Rules}
 import check::{Report, scan_text}
 import exceptions::{exceptions, relayed}
@@ -106,6 +106,7 @@ pub def convert(into : String, rules : Rules, packages : Array(Names) = [] of Na
       written = with_import(written, "compat/exceptions", name) if used?(code, name)
     end
     written = with_import(written, "compat/http", "json_text") if used?(code, "json_text")
+    written = with_import(written, "compat/parsed") if written.includes?("\nimport std/json")
     File.write(path, written)
     modules << name
     report.files += 1
@@ -322,6 +323,61 @@ pub def giving_back(text : String) : String
   end.join("\n")
 end
 
+DOWN = Regex.new("\\.downcase($|[^A-Za-z0-9_(?!])")
+UP   = Regex.new("\\.upcase($|[^A-Za-z0-9_(?!])")
+
+# `downcase` iyi'de yalnız ASCII'dir. Makronun içindeki metin makronun kendi metodudur, kalır.
+pub def cased(text : String) : String
+  return text unless text.includes?("case")
+  code = mask(text).split("\n")
+  lines = text.split("\n")
+  code.each_with_index do |line, index|
+    next if line.includes?("{{") || line.includes?("{%") || !line.includes?("case")
+    lines[index] = replace(replace(lines[index], DOWN, ".lowercase$1"), UP, ".uppercase$1")
+  end
+  lines.join("\n")
+end
+
+SHELL = Regex.new("`[^`]*`")
+
+# `` `komut` ``: iyi'de yok. Makronun içindeki derlerken çalışır, kalır.
+pub def shelled(text : String) : String
+  return text unless text.includes?("`")
+  code = mask(text).split("\n")
+  lines = text.split("\n")
+  code.each_with_index do |line, index|
+    next if line.includes?("{{") || line.includes?("{%")
+    while found = SHELL.match(mask(lines[index]))
+      given = lines[index]
+      lines[index] = "#{given[0...found.begin]}Commands.said(\"#{given[found.begin + 1...found.end - 1].gsub("\"", "\\\"")}\")#{given[found.end..-1]}"
+    end
+  end
+  lines.join("\n")
+end
+
+LOOKING = Regex.new("(?:^|[^\\\\])(?:\\\\\\\\)*(?:\\(\\?(?:<?[=!]|>)|\\\\[1-9])")
+
+# iyi'nin regex'inin reddettiği desen (bakma, geri başvuru) `compat/lookaround`da aranır, yazılışı değişmez.
+pub def looked(text : String) : String
+  made = ""
+  from = 0
+  regexes(text).each do |span|
+    start, stop = span
+    open = text.byte_at(start) == 37_u8 ? 3 : 1
+    source = text[start + open, stop - start - open - 1]
+    next unless LOOKING === source
+    last = stop
+    while last < text.bytesize && "imx".includes?(text[last, 1])
+      last += 1
+    end
+    written = source.gsub("\\/", "/").gsub("\\", "\\\\").gsub("\"", "\\\"")
+    options = last > stop ? ", \"#{text[stop, last - stop]}\"" : ""
+    made += "#{text[from, start - from]}LookaroundRegex.new(\"#{written}\"#{options})"
+    from = last
+  end
+  from == 0 ? text : made + text[from, text.bytesize - from]
+end
+
 TEMPLATE = Regex.new("(^|[^A-Za-z0-9_:])Eiy\\.embed\\b")
 
 # `x.is_a?(Nil) ? y : x`: bloğun içinden de yazılan `x`in tipi iyi'de daralmaz, bir ada alınır.
@@ -345,7 +401,7 @@ end
 pub def rewrite(text : String, rules : Rules, packages : Array(Names) = [] of Names) : Tuple(String, Int32)
   text = text.gsub("\\p{Emoji_Presentation}", EMOJI)
   text = giving_back(text)
-  text = typed_lazy(named(kept_nil(jsoned(listed(matched(grouped(text)))))))
+  text = typed_lazy(named(kept_nil(jsoned(listed(cased(shelled(looked(matched(grouped(text))))))))))
   known = rules.types.dup
   packages.each do |package|
     next if package.modules.any? { |name| text.includes?("module #{name}\n") }

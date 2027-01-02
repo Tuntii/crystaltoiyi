@@ -68,6 +68,14 @@ def grouping(rows : Array(String)) : Array(String)
   made
 end
 
+HERE = Regex.new("\\b__DIR__\\b")
+
+# Test modüllerin yanına yazılır, okuduğu dosyalar projedeki yerinde (*folder*: `spec/a`) kalır.
+pub def placed(text : String, folder : String) : String
+  return text if folder.empty?
+  text.split("\#{__DIR__}").map { |part| part.gsub(HERE, "\"\#{__DIR__}/#{folder}\"") }.join("\#{__DIR__}/#{folder}")
+end
+
 PENDING = Regex.new("^(\\s*)pending\\s.*\\bdo\\s*$")
 HELD = Regex.new("^(\\s+)raised\\(.*(?:\\bdo|\\})\\s*$")
 
@@ -119,6 +127,35 @@ end
 # Başka modülün makrosu testin sınıfına adıyla erişir, bunun için sınıf `pub` olmalı.
 def shown(lines : Array(String)) : Array(String)
   lines.map { |line| KIND === line ? "pub #{line}" : line.includes?("class_") ? classed(line) : line }
+end
+
+ONCE = Regex.new("^(\\s+)(before|after)_all do\\s*$")
+
+# `describe`ın `before_all`u yerinde bir kez koşar, `after_all`u grubun sonunda. Testler yazıldıkları sırayla koşar.
+# Projenin aynı adlı kendi işlevi (Kemal'in süzgeci) grubun doğrudan içinde çağrılmaz, blok parametresi de alır.
+pub def once(source : String) : String
+  lines = source.split("\n")
+  loop do
+    code = mask(lines.join("\n")).split("\n")
+    at = nil
+    top = 0
+    code.each_with_index do |line, index|
+      next unless at.nil? && (found = ONCE.match(line))
+      top = index - 1
+      while top >= 0 && (code[top].blank? || code[top].size - code[top].lstrip.size >= found[1].size)
+        top -= 1
+      end
+      at = index if top >= 0 && GROUP === code[top]
+    end
+    return lines.join("\n") unless at
+    pad = " " * (code[at].size - code[at].lstrip.size)
+    stop = (at...code.size).to_a.find { |row| code[row].rstrip == "#{pad}end" }
+    edge = "#{" " * (code[top].size - code[top].lstrip.size)}end"
+    last = (at...code.size).to_a.find { |row| code[row].rstrip == edge }
+    return lines.join("\n") if stop.nil? || last.nil?
+    body = lines[at + 1...stop].map { |line| line.starts_with?("  ") ? line[2..-1] : line }
+    lines = code[at].includes?("before") ? lines[0...at] + body + lines[stop + 1..-1] : lines[0...at] + lines[stop + 1...last] + body + lines[last..-1]
+  end
 end
 
 HOOK = Regex.new("^(\\s+)(before|after)_each do\\s*$")
@@ -175,7 +212,7 @@ end
 
 # *reset*: projenin `Spec.before_each`i varsa her testin ilk satırı olur.
 pub def spec(name : String, source : String, rules : Rules, reset : Bool = false, packages : Array(Names) = [] of Names) : Spec
-  text = wired(braces(reborn(hooked(source), packages)))
+  text = wired(braces(reborn(hooked(once(source)), packages)))
   code = mask(text).split("\n")
   body = ["module #{name}", ""]
   open = [] of String
@@ -266,6 +303,7 @@ pub def spec(name : String, source : String, rules : Rules, reset : Bool = false
     written = with_import(written, "compat/exceptions", name) if used?(mask(written), name)
   end
   written = with_import(written, "compat/http", "json_text") if used?(mask(written), "json_text")
+  written = with_import(written, "compat/parsed") if written.includes?("\nimport std/json")
   written = with_import(written, "compat/exceptions", "raised") if mask(written).includes?("raised(")
   left = [] of Int32
   mask(written).split("\n").each_with_index do |line, index|
@@ -351,6 +389,12 @@ pub def expectation(line : String) : String?
          when "end_with"   then "#{subject}.ends_with?(#{given})"
          when "match"      then "#{given} === #{subject}"
          when "be_a"       then "#{subject}.is_a?(#{given})"
+         when "be_close"
+           # `be_close(değer, pay)`: arguman sınırı, iki yanı da dengeli olan virgül.
+           parts = given.split(",")
+           cut = (1...parts.size).to_a.find { |at| balanced?(mask(parts[0...at].join(","))) && balanced?(mask(parts[at..-1].join(","))) }
+           return nil unless cut
+           "(#{subject} - #{parts[0...cut].join(",")}).abs <= #{parts[cut..-1].join(",").strip}"
          when "be"
            # `be > 3`; `be(x)` aynı nesne demektir.
            given.starts_with?("<") || given.starts_with?(">") ? "#{subject} #{given}" : "#{subject} == #{given}"

@@ -94,6 +94,8 @@
 "HTML" = "std/html::HTML"
 "MIME" = "std/mime::MIME"
 "Regex" = "std/regex::Regex"
+# `convert` yazar: iyi'nin regex'inin reddettiği desen.
+"LookaroundRegex" = "compat/lookaround::LookaroundRegex"
 # iyi'nin `Random`ı da PCG32: aynı tohum aynı diziyi verir.
 "Random" = "std/random::Random"
 "Random::PCG32" = "std/random::Random"
@@ -102,6 +104,9 @@
 "FileUtils" = "std/file_utils::FileUtils"
 "Path" = "std/path::Path"
 "Process" = "std/process::Process"
+"Process::Redirect" = "compat/crystal::Redirect"
+"Commands" = "compat/crystal::Commands"
+"PrettyPrint" = "compat/crystal::PrettyPrint"
 "OptionParser" = "std/option_parser::OptionParser"
 "Log" = "std/log::Log"
 "ECR" = "std/eiy::Eiy"
@@ -387,12 +392,27 @@ match = '\bMIME\.from_filename\b'
 why = "`MIME.from_filename` yok"
 replace = "FileType.from_filename"
 
+# `def rand(` projenin kendi işlevidir.
+[[rule]]
+id = "rand"
+kind = "auto"
+match = '(^|[^\w.:@ ]|[^f] )\brand\('
+why = "iyi'de sahipsiz `rand` yok"
+replace = "$1Random.rand("
+
 [[rule]]
 id = "file-open"
 kind = "auto"
 match = '\bFile\.(open|tempfile|tempname|touch)\b'
 why = "iyi'ninki `IO` ya da yol döndürür, Crystal'inki açık dosya"
 replace = "Files.$1"
+
+[[rule]]
+id = "process-run"
+kind = "auto"
+match = '\bProcess\.run\(([^()]*\b(?:output|error): )'
+why = "iyi'ninki akış almaz, çıktıyı döndürür"
+replace = "Commands.run($1"
 
 # Crystal'in bugünkü sürümü esas alınır, eski sürümün dalı düşer.
 [[rule]]
@@ -503,7 +523,7 @@ replace = "$1"
 [[rule]]
 id = "to-json"
 kind = "auto"
-match = '\b([a-z_][a-z0-9_]*)\.to_json(\s*$|\s*\))'
+match = '\b([a-z_][a-z0-9_]*)\.to_json(\s*$|\s*[),])'
 why = "`to_json` yok, `json_text` tuple içeren Array ve Hash'i de yazar"
 replace = "json_text($1)$2"
 
@@ -604,6 +624,20 @@ kind = "manual"
 match = '\.match\?\('
 why = "sessiz fark: Regex#match? metnin tamamını ister"
 do = "`düzen === metin` ya da `metin.matches?(düzen)`"
+
+[[rule]]
+id = "read-line"
+kind = "auto"
+match = '\.(read_line|gets)(?:\(\))?($|[),;\]}]| (?:&&|\|\||if |unless |\}))'
+why = "sessiz fark: iyi satırın sonundaki `\n`yi bırakır"
+replace = '.$1(chomp: true)$2'
+
+[[rule]]
+id = "each-line"
+kind = "auto"
+match = '\.each_line( do\b| \{)'
+why = "sessiz fark: iyi satırın sonundaki `\n`yi bırakır"
+replace = '.each_line(chomp: true)$1'
 
 [[rule]]
 id = "open-range"

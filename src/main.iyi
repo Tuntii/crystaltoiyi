@@ -9,9 +9,10 @@ import std/process::{Process, ProcessResult}
 import mask::{mask, source?}
 import rules::{Rules, DEFAULT}
 import check::{scan, Report, Finding}
-import spec::{spec}
+import spec::{placed, spec}
 import shapes::{literal, sampled, shapes, unleaked}
 import clash::{parted, unshadowed}
+import gather::{gathered, homed, indented}
 import ecr::{with_templates}
 import bangs::{unbanged, bangs, with_bangs, clashing, told_apart}
 import guess::{unfolded}
@@ -24,6 +25,8 @@ AGENT  = {{ read_file("#{__DIR__}/rules/agent.md") }}
 COMPAT = {{ read_file("#{__DIR__}/compat/http.iyi") }}
 FORM = {{ read_file("#{__DIR__}/compat/form.iyi") }}
 COMPRESS = {{ read_file("#{__DIR__}/compat/compress.iyi") }}
+LOOKS = {{ read_file("#{__DIR__}/compat/lookaround.iyi") }}
+PARSED = {{ read_file("#{__DIR__}/compat/parsed.iyi") }}
 STATIC = {{ read_file("#{__DIR__}/compat/static.iyi") }}
 SOCKETS = {{ read_file("#{__DIR__}/compat/websocket.iyi") }}
 WIRES = {{ read_file("#{__DIR__}/compat/socket.iyi") }}
@@ -187,6 +190,21 @@ def untwinned(project : String, into : String, tree : String) : String
     save File.join(copy, path), text
     files[path] = text
   end
+  sources = files.select { |path, _| path.starts_with?("src/") }
+  moved = {} of String => String
+  sources.each do |path, text|
+    shifted = indented(text)
+    next if shifted == text
+    sources[path] = shifted
+    moved[path] = shifted
+  end
+  gathered(sources).each { |path, text| moved[path] = text }
+  moved.each do |path, text|
+    FileUtils.cp_r(project, copy) if given == project
+    given = copy
+    save File.join(copy, path), text
+    files[path] = text
+  end
   twins = clashing(files.keys.select(&.starts_with?("src/")).map { |path| files[path] })
   return given if twins.empty?
   said = Process.run(tree, [given])
@@ -238,6 +256,8 @@ def bring(project : String, name : String, into : String, iyi22 : String, tree :
   found
 end
 
+PRELUDE = %w(Array Bool Char Enum Float32 Float64 Hash Int32 Int64 IO Object Proc Range Set String Struct Symbol Tuple)
+
 # Yeniden açılan kütüphane türlerini ve karşılığı olmayan üst sınıfları, adlar daha
 # Crystal'inkiyken çevirir. Dönen: elle bakılacakların cümleleri.
 def reopen(into : String, rules : Rules) : Array(String)
@@ -288,6 +308,15 @@ def reopen(into : String, rules : Rules) : Array(String)
   mix(texts).each do |name|
     File.delete("#{root}#{name}.iyi")
     puts "#{name}: `include` edildiği modüle katıldı"
+  end
+  homed(texts, texts.keys.to_h { |name| {name, qualified(name)} })
+  # `string.cr`: modül `String` olurdu, o ad iyi'nin her dosyada gördüğü sınıfın.
+  texts.keys.select { |name| PRELUDE.includes?(qualified(name)) && !texts.has_key?("#{name}_all") }.each do |name|
+    texts["#{name}_all"] = texts[name].sub("module #{name}", "module #{name}_all")
+    texts.delete(name)
+    File.delete("#{root}#{name}.iyi")
+    texts.keys.each { |one| texts[one] = moved_to(texts[one], name, "#{name}_all") }
+    puts "#{name} -> #{name}_all: adı iyi'nin kendi türünün"
   end
   blank = {} of String => String
   texts.each { |name, text| marks(text).each { |mark| blank[mark] = qualified(name) } }
@@ -360,6 +389,8 @@ def carry(project : String, into : String, iyi22 : String, iyi : String, tree : 
   save File.join(into, "compat/websocket.iyi"), SOCKETS
   save File.join(into, "compat/crystal.iyi"), CRYSTAL
   save File.join(into, "compat/static.iyi"), STATIC
+  save File.join(into, "compat/lookaround.iyi"), LOOKS
+  save File.join(into, "compat/parsed.iyi"), PARSED
   save File.join(into, "compat/exceptions.iyi"), THROWN if rules.throws?
   save File.join(into, "compat/socket.iyi"), WIRES if rules.throws?
   save File.join(into, "compat/form.iyi"), FORM if rules.throws?
@@ -381,9 +412,10 @@ LITERAL = Regex.new("[ (](/[^ /]|%r[{(\\[|])")
 AID = Regex.new("^\\s*require\\s+\"(\\./[^\"]+)\"")
 
 # `require "./dummy_driver"`: testin yanındaki yardımcı, çağrıldığı yere bir kez yazılır.
-def with_aids(path : String, text : String, seen : Array(String)) : String
+def with_aids(path : String, text : String, seen : Array(String), project : String) : String
   here = File.dirname(path).gsub("\\", "/")
   seen << "#{here}/#{File.basename(path)}"
+  text = placed(text, here[project.size..-1].lchop('/'))
   text.split("\n").map do |line|
     found = AID.match(line)
     next line unless found
@@ -393,7 +425,7 @@ def with_aids(path : String, text : String, seen : Array(String)) : String
       one = one.gsub("\\", "/")
       next "" if seen.includes?(one) || one.ends_with?("_spec.cr")
       aid = source?(one)
-      aid.is_a?(String) ? with_aids(one, aid, seen) : ""
+      aid.is_a?(String) ? with_aids(one, aid, seen, project) : ""
     end.join("\n")
   end.join("\n")
 end
@@ -481,7 +513,7 @@ def carry_specs(from : String, into : String, rules : Rules, given : String?, iy
     # Dışa açılan yardımcı tam tip ister, dosyanın içindeki istemez.
     if given
       seen = [] of String
-      source = "#{helper.is_a?(String) ? with_aids(aid, helper, seen) : ""}\n#{with_aids(path, source, seen)}"
+      source = "#{helper.is_a?(String) ? with_aids(aid, helper, seen, project) : ""}\n#{with_aids(path, source, seen, project)}"
       source = unbanged(source, sources + [source])
     end
     made = spec(name, source, rules, reset, known)
@@ -494,7 +526,7 @@ def carry_specs(from : String, into : String, rules : Rules, given : String?, iy
     save target, text
     text = mended_test(iyi, given, "#{name}.iyi", text, target, lessons, reset) if given
     puts "#{name}.iyi: #{made.tests} test, elle: #{made.left.size}#{made.left.empty? ? "" : " (satır #{made.left.join(", ")})"}"
-    puts "  `__DIR__` geçiyor: dosyanın yeri değişti, yolu denetle" if source.includes?("__DIR__")
+    puts "  `__DIR__` geçiyor: dosyanın yeri değişti, yolu denetle" if !given && source.includes?("__DIR__")
   end
   puts "her testin başında `before_each` çağrılır; spec_helper'daki sıfırlamayı o adla yaz" if reset
 end

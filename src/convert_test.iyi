@@ -5,7 +5,7 @@ import std/file::{File}
 import mask::{source?}
 import rules::{Rules, DEFAULT}
 import packages::{Names}
-import convert::{decided, jsoned, loosened, rewrite, unrolled, widened, kept_nil, named, typed_lazy, giving_back}
+import convert::{decided, jsoned, loosened, rewrite, unrolled, widened, kept_nil, named, typed_lazy, giving_back, looked, shelled}
 
 def converted(text : String, extra : String = "") : String
   rules = Rules.new
@@ -205,4 +205,40 @@ test "a type's name in a macro drops the test's module as class_name does" do
   rules.add(DEFAULT)
   cut = ".stringify.gsub(/\\b[A-Z][A-Za-z0-9]*Test::/, \"\")"
   assert_includes(rewrite("module a\n\nmacro told\n  add({{ @type.stringify }}, {{ @type.name.stringify }})\nend", rules)[0], "add({{ @type#{cut} }}, {{ @type.name#{cut} }})")
+end
+
+test "a pattern iyi refuses goes to the backtracking matcher as it was written" do
+  assert_eq("A = LookaroundRegex.new(\"(?<!\\\\)\\\\|\")", looked("A = /(?<!\\)\\|/"))
+  assert_eq("x.match(LookaroundRegex.new(\"a/\\\"(?=b)\", \"i\"))", looked("x.match(/a\\/\"(?=b)/i)"))
+  assert_eq("LookaroundRegex.new(\"(.)\\\\1\") if b", looked("%r{(.)\\1} if b"))
+  assert_eq("A = /\\(?=b/ # /(?=c)/", looked("A = /\\(?=b/ # /(?=c)/"))
+  assert_eq("a / b \"(?=\" / c", looked("a / b \"(?=\" / c"))
+  assert(converted("module a\n\nA = /a(?=b)/").includes?("import compat/lookaround::{LookaroundRegex}"))
+end
+
+test "a line is read without its newline, as in Crystal" do
+  made = converted("module a\n\ndef a(io)\n  while (line = io.read_line)\n  end\n  b = io.gets && io.gets(4)\n  io.each_line do |one|\n  end\nend")
+  assert(made.includes?("(line = io.read_line(chomp: true))"))
+  assert(made.includes?("b = io.gets(chomp: true) && io.gets(4)"))
+  assert(made.includes?("io.each_line(chomp: true) do |one|"))
+end
+
+test "letters past ASCII change case too, a macro keeps its own method" do
+  made = converted("module a\n\nA = [x.downcase, y.map(&.upcase), \"a.upcase\"]\nmacro b(c)\n  d {{c.id.upcase}}\nend")
+  assert(made.includes?("A = [x.lowercase, y.map(&.uppercase), \"a.upcase\"]"))
+  assert(made.includes?("{{c.id.upcase}}"))
+end
+
+test "a command in backquotes runs in the shell, a macro's stays" do
+  assert_eq("a = Commands.said(\"x \\\"y\\\" \#{z}\").to_i # `b`", shelled("a = `x \"y\" \#{z}`.to_i # `b`"))
+  assert_eq("V = {{ `x` }}", shelled("V = {{ `x` }}"))
+end
+
+test "to_json on a name, also before a comma" do
+  assert_includes(converted("module a\nf(body: x.to_json, a: y.to_json)"), "f(body: json_text(x), a: json_text(y))")
+end
+
+test "a bare rand and a command with streams go to ours" do
+  made = converted("module a\nx = b[i + rand(0..2)] + c.rand(3)\ndef rand(n)\nend\ny = rand(4)\nProcess.run(\"a\", output: z)\nProcess.run(\"b\")")
+  assert_includes(made, "x = b[i + Random.rand(0..2)] + c.rand(3)\ndef rand(n)\nend\ny = Random.rand(4)\nCommands.run(\"a\", output: z)\nProcess.run(\"b\")")
 end
