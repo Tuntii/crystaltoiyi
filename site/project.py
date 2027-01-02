@@ -64,19 +64,48 @@ def written():
                 yield os.path.relpath(f"{folder}/{f}", OUT)
 
 
+def opened(names):
+    """(derlendi mi, çıkış kodu, yazdığı)"""
+    measure.write(OUT + "/tur_duman.iyi", "module tur_duman\n\n" + "".join(f"import {n[:-4]}\n" for n in names) + '\nputs "ayakta"\n')
+    code, text = run("iyi", "build", "-o", "/w/duman", "tur_duman.iyi", cwd=OUT, timeout=120)
+    os.remove(OUT + "/tur_duman.iyi")
+    return (False, code, text) if code else (True, *run("/w/duman", timeout=10))
+
+
+def program(name):
+    """Komut satırı programı olan modül: argümansız Crystal aslı da açılmıyorsa, ikisi aynı argümanlarla
+    karşılaştırılır. None: program değil ya da aslı açılıyor; yoksa ikisi aynı şeyi mi yaptı."""
+    # Program kendi shard'ını adıyla çağırabilir.
+    path_of = f"lib:{SRC}/src:" + run("crystal", "env", "CRYSTAL_PATH")[1].strip()
+    for path in glob.glob(f"{SRC}/src/**/{os.path.basename(name)[:-4]}.cr", recursive=True):
+        asked = [int(i) for i in re.findall(r"\bARGV\[(\d+)\]", open(path, encoding="utf8").read())]
+        if not asked or run("crystal", "build", "-o", "/w/asil", path, cwd=SRC, timeout=200, CRYSTAL_PATH=path_of)[0] or run("/w/asil", timeout=10)[0] == 0:
+            continue
+        measure.write("/w/bos", "")
+        given = ["/w/bos"] * (max(asked) + 1)
+        want = run("/w/asil", *given, timeout=10)
+        built, code, text = opened([name])
+        if built:
+            code, text = run("/w/duman", *given, timeout=10)
+        return want[0] == 0 and (code, text.removesuffix("ayakta\n").strip()) == (0, want[1].strip())
+    return None
+
+
 def smoke():
     """Derlenen bütün modüller tek programda bağlanıp açılıyor mu."""
     bad = {e[0] for e in said["errors"]}
     names = sorted(n for n in written() if n not in bad)
     if not names:
         return tell(smoke=False, smoke_said="no module compiles")
-    measure.write(OUT + "/tur_duman.iyi", "module tur_duman\n\n" + "".join(f"import {n[:-4]}\n" for n in names) + '\nputs "ayakta"\n')
-    code, text = run("iyi", "build", "-o", "/w/duman", "tur_duman.iyi", cwd=OUT, timeout=120)
-    if code == 0:
-        code, text = run("/w/duman", timeout=10)
-    os.remove(OUT + "/tur_duman.iyi")
+    built, code, text = opened(names)
+    note = ""
+    if built and code:
+        alone = {n: same for n in names if (same := program(n)) is not None}
+        if alone and all(alone.values()):
+            built, code, text = opened([n for n in names if n not in alone])
+            note = f"{', '.join(alone)}: a program that needs arguments, in Crystal too. Started on its own with the same arguments as the original, it printed the same."
     why = re.search(r"Error: (.*)", text)
-    tell(smoke=code == 0 and "ayakta" in text, smoke_said="" if code == 0 else (why[1] if why else text.strip()[-200:])[:300])
+    tell(smoke=code == 0 and "ayakta" in text, smoke_said=note if code == 0 else (why[1] if why else text.strip()[-200:])[:300])
 
 
 def by_file(rows):
@@ -101,7 +130,7 @@ def tests():
         own = re.findall(r"^(\w+): (\d+) test, (\d+) geçti, (\d+) kaldı", text, flags=re.M)
         live = len(own) == 2 and all(r[1] == r[2] for r in own)
         step("smoke", since)
-        tell(smoke=said["smoke"] and live, smoke_said=said["smoke_said"] or ("" if live else text.strip()[-1500:]))
+        tell(smoke=said["smoke"] and live, smoke_said=said["smoke_said"] if live or not said["smoke"] else text.strip()[-1500:])
         since = time.time()
         text = run(sys.executable, "/arac/test/kemal/measure.py", SRC, OUT, TESTS, timeout=1800)[1]
         rows = [(n, int(t), int(p), int(f)) for n, t, p, f in re.findall(r"^(\S+): (\d+) test, (\d+) geçti, (\d+) kaldı", text, flags=re.M)]

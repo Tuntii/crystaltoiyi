@@ -94,6 +94,8 @@
 "HTML" = "std/html::HTML"
 "MIME" = "std/mime::MIME"
 "Regex" = "std/regex::Regex"
+# `convert` yazar: iyi'nin regex'inin reddettiği desen.
+"LookaroundRegex" = "compat/lookaround::LookaroundRegex"
 # iyi'nin `Random`ı da PCG32: aynı tohum aynı diziyi verir.
 "Random" = "std/random::Random"
 "Random::PCG32" = "std/random::Random"

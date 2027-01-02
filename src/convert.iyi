@@ -10,7 +10,7 @@ import std/regex::{Regex}
 import std/file::{File}
 import std/dir::{Dir}
 import std/process::{Process, ProcessResult}
-import mask::{mask, source?}
+import mask::{mask, regexes, source?}
 import rules::{Rules}
 import check::{Report, scan_text}
 import exceptions::{exceptions, relayed}
@@ -322,6 +322,29 @@ pub def giving_back(text : String) : String
   end.join("\n")
 end
 
+LOOKING = Regex.new("(?:^|[^\\\\])(?:\\\\\\\\)*(?:\\(\\?(?:<?[=!]|>)|\\\\[1-9])")
+
+# iyi'nin regex'inin reddettiği desen (bakma, geri başvuru) `compat/lookaround`da aranır, yazılışı değişmez.
+pub def looked(text : String) : String
+  made = ""
+  from = 0
+  regexes(text).each do |span|
+    start, stop = span
+    open = text.byte_at(start) == 37_u8 ? 3 : 1
+    source = text[start + open, stop - start - open - 1]
+    next unless LOOKING === source
+    last = stop
+    while last < text.bytesize && "imx".includes?(text[last, 1])
+      last += 1
+    end
+    written = source.gsub("\\/", "/").gsub("\\", "\\\\").gsub("\"", "\\\"")
+    options = last > stop ? ", \"#{text[stop, last - stop]}\"" : ""
+    made += "#{text[from, start - from]}LookaroundRegex.new(\"#{written}\"#{options})"
+    from = last
+  end
+  from == 0 ? text : made + text[from, text.bytesize - from]
+end
+
 TEMPLATE = Regex.new("(^|[^A-Za-z0-9_:])Eiy\\.embed\\b")
 
 # `x.is_a?(Nil) ? y : x`: bloğun içinden de yazılan `x`in tipi iyi'de daralmaz, bir ada alınır.
@@ -345,7 +368,7 @@ end
 pub def rewrite(text : String, rules : Rules, packages : Array(Names) = [] of Names) : Tuple(String, Int32)
   text = text.gsub("\\p{Emoji_Presentation}", EMOJI)
   text = giving_back(text)
-  text = typed_lazy(named(kept_nil(jsoned(listed(matched(grouped(text)))))))
+  text = typed_lazy(named(kept_nil(jsoned(listed(looked(matched(grouped(text))))))))
   known = rules.types.dup
   packages.each do |package|
     next if package.modules.any? { |name| text.includes?("module #{name}\n") }

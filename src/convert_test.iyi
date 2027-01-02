@@ -5,7 +5,7 @@ import std/file::{File}
 import mask::{source?}
 import rules::{Rules, DEFAULT}
 import packages::{Names}
-import convert::{decided, jsoned, loosened, rewrite, unrolled, widened, kept_nil, named, typed_lazy, giving_back}
+import convert::{decided, jsoned, loosened, rewrite, unrolled, widened, kept_nil, named, typed_lazy, giving_back, looked}
 
 def converted(text : String, extra : String = "") : String
   rules = Rules.new
@@ -205,4 +205,13 @@ test "a type's name in a macro drops the test's module as class_name does" do
   rules.add(DEFAULT)
   cut = ".stringify.gsub(/\\b[A-Z][A-Za-z0-9]*Test::/, \"\")"
   assert_includes(rewrite("module a\n\nmacro told\n  add({{ @type.stringify }}, {{ @type.name.stringify }})\nend", rules)[0], "add({{ @type#{cut} }}, {{ @type.name#{cut} }})")
+end
+
+test "a pattern iyi refuses goes to the backtracking matcher as it was written" do
+  assert_eq("A = LookaroundRegex.new(\"(?<!\\\\)\\\\|\")", looked("A = /(?<!\\)\\|/"))
+  assert_eq("x.match(LookaroundRegex.new(\"a/\\\"(?=b)\", \"i\"))", looked("x.match(/a\\/\"(?=b)/i)"))
+  assert_eq("LookaroundRegex.new(\"(.)\\\\1\") if b", looked("%r{(.)\\1} if b"))
+  assert_eq("A = /\\(?=b/ # /(?=c)/", looked("A = /\\(?=b/ # /(?=c)/"))
+  assert_eq("a / b \"(?=\" / c", looked("a / b \"(?=\" / c"))
+  assert(converted("module a\n\nA = /a(?=b)/").includes?("import compat/lookaround::{LookaroundRegex}"))
 end
