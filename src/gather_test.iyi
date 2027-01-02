@@ -1,6 +1,6 @@
 module gather_test
 
-import gather::{gathered, homed}
+import gather::{gathered, homed, indented}
 
 test "a class with members in two files becomes one, with its namespaces" do
   made = gathered({
@@ -19,4 +19,9 @@ test "a class function called by its module finds the class" do
   homed(texts, {"t/c_all" => "T::CAll", "u" => "U"})
   assert_includes(texts["t/c_all"], "  C.up? || T::CAll.go")
   assert_eq("module u\n\nimport t/c_all::{C}\n\nx = C.up?", texts["u"])
+end
+
+test "a macro's body moves inside it" do
+  given = "class C\n  {% for one in [1] %}\n{% if x %}\ndef y\nend\n{% end %}\n  {% end %}\n  {% if a %}\n    b\n  {% end %}\nend"
+  assert_eq("class C\n  {% for one in [1] %}\n    {% if x %}\n    def y\n    end\n    {% end %}\n  {% end %}\n  {% if a %}\n    b\n  {% end %}\nend", indented(given))
 end

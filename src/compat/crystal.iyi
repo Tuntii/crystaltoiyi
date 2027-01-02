@@ -100,6 +100,14 @@ pub trait Counting
     (0...self).to_a
   end
 
+  def upto(last : Int32) : Array(Int32)
+    (self..last).to_a
+  end
+
+  def downto(last : Int32) : Array(Int32)
+    (last..self).to_a.reversed
+  end
+
   def upto(last : Int32, & : Int32 -> _) : Nil
     (self..last).each { |i| yield i }
   end
@@ -1157,4 +1165,181 @@ impl HeldValue for Array(T) forall T
 end
 
 impl HeldValue for Hash(K, V) forall K, V
+end
+
+# `PrettyPrint` ve `pretty_inspect`: satıra sığmayan gruplar en dıştakinden başlayarak bölünür.
+# shortcut: `inspect`i olmayan nesne ve NamedTuple alan alan bölünmez, tek parça yazılır; isteyen proje çıkınca.
+pub class PrettyGroup
+  property breaks : Int32 = 0
+  property broken : Bool = false
+  getter depth : Int32
+
+  def initialize(@depth : Int32)
+  end
+end
+
+pub class PrettyPiece
+  getter text : String
+  getter within : PrettyGroup?
+  getter indent : Int32
+
+  def initialize(@text : String, @within : PrettyGroup? = nil, @indent : Int32 = 0)
+  end
+end
+
+pub class PrettyPrint
+  @pieces : Array(PrettyPiece)
+  @groups : Array(PrettyGroup)
+  @open : Array(PrettyGroup)
+
+  def initialize(@output : String::Builder, @maxwidth : Int32 = 79, @newline : String = "\n", @indent : Int32 = 0)
+    @output_width = @indent
+    @buffer_width = 0
+    first = PrettyGroup.new(0)
+    @pieces = [] of PrettyPiece
+    @groups = [first]
+    @open = [first]
+  end
+
+  def text(obj) : Nil
+    word = obj.to_s
+    return if word.empty?
+    if @pieces.empty?
+      @output << word
+      @output_width += word.size
+    else
+      @pieces << PrettyPiece.new(word)
+      @buffer_width += word.size
+      break_outmost
+    end
+  end
+
+  def breakable(sep : String = " ") : Nil
+    group = @open[-1]
+    if group.broken
+      flush
+      turn(@indent)
+    else
+      group.breaks += 1
+      @pieces << PrettyPiece.new(sep, group, @indent)
+      @buffer_width += sep.size
+      break_outmost
+    end
+  end
+
+  def comma : Nil
+    text ","
+    breakable
+  end
+
+  # Crystal'de adı `group`; o ad iyi'de ayrılmış.
+  def cluster(indent : Int32 = 0, open_obj : String = "", close_obj : String = "", & : -> _) : Nil
+    text open_obj
+    made = PrettyGroup.new(@open[-1].depth + 1)
+    @open << made
+    @groups << made
+    @indent += indent
+    yield
+    @indent -= indent
+    @open.pop
+    @groups.delete(made) if made.breaks == 0
+    text close_obj
+  end
+
+  def nest(indent : Int32 = 1, & : -> _) : Nil
+    @indent += indent
+    yield
+    @indent -= indent
+  end
+
+  def flush : Nil
+    @pieces.each { |piece| put(piece) }
+    @pieces.clear
+    @buffer_width = 0
+  end
+
+  private def turn(indent : Int32) : Nil
+    @output << @newline << " " * indent
+    @output_width = indent
+  end
+
+  private def put(piece : PrettyPiece) : Nil
+    group = piece.within
+    if group && group.broken
+      turn(piece.indent)
+    else
+      @output << piece.text
+      @output_width += piece.text.size
+    end
+    group.breaks -= 1 if group
+  end
+
+  # Sığana dek en dıştaki grubu böler ve onun son bölme yerine kadarını yazar.
+  private def break_outmost : Nil
+    while @maxwidth < @output_width + @buffer_width
+      wide = @groups.select { |one| one.breaks > 0 }.min_by? { |one| one.depth }
+      return if wide.nil?
+      wide.broken = true
+      @groups.delete(wide)
+      while wide.breaks > 0 || (!@pieces.empty? && @pieces[0].within.nil?)
+        piece = @pieces.shift
+        @buffer_width -= piece.text.size
+        put(piece)
+      end
+    end
+  end
+end
+
+pub trait Pretty
+  def pretty_print(pp : PrettyPrint) : Nil
+    pp.text(inspect)
+  end
+
+  def pretty_inspect(width : Int32 = 79, newline : String = "\n", indent : Int32 = 0) : String
+    String.build do |io|
+      printer = PrettyPrint.new(io, width, newline, indent)
+      pretty_print(printer)
+      printer.flush
+    end
+  end
+end
+
+impl Pretty for Object
+end
+
+pub trait PrettyList
+  def pretty_print(pp : PrettyPrint) : Nil
+    pp.cluster(1, "[", "]") do
+      each_with_index do |one, index|
+        pp.comma if index > 0
+        one.pretty_print(pp)
+      end
+    end
+  end
+end
+
+impl PrettyList for Array(T) forall T
+end
+
+pub trait PrettyTable
+  def pretty_print(pp : PrettyPrint) : Nil
+    pp.cluster(1, "{", "}") do
+      first = true
+      each do |key, value|
+        pp.comma unless first
+        first = false
+        pp.cluster do
+          key.pretty_print(pp)
+          pp.text " =>"
+          pp.nest do
+            pp.breakable
+            value.pretty_print(pp)
+          end
+        end
+      end
+    end
+  end
+end
+
+impl PrettyTable for Hash(K, V) forall K, V
 end

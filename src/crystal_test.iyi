@@ -396,3 +396,23 @@ test "a parsed value equals what it holds, both ways" do
   assert(held["i"] == 1 && 1 == held["i"] && 1_i64 == held["i"] && 1.5 == held["f"] && true == held["b"])
   assert([1] != held["l"] && {"k" => 1} == held["h"] && held["l"] == held["l"])
 end
+
+test "a value too long for the line is broken from the outside in" do
+  assert_eq("[1, 2, 3]", [1, 2, 3].pretty_inspect)
+  assert_eq("[[1, 2],\n [3, 4]]", [[1, 2], [3, 4]].pretty_inspect(width: 10))
+  assert_eq("{\"a\" => 1,\n \"b\" => 2}", {"a" => 1, "b" => 2}.pretty_inspect(width: 12))
+  assert_eq("\"x\"", "x".pretty_inspect)
+end
+
+test "counting without a block gives the numbers" do
+  assert_eq([0, 1, 2], 0.upto(2).to_a)
+  assert_eq([2, 1], 2.downto(1).to_a)
+  assert_eq(["0", "1"], 2.times.map { |one| one.to_s }.to_a)
+  assert(0.upto(-1).empty?)
+end
+
+test "counting without a block gives the numbers" do
+  assert_eq([0, 1, 2], 0.upto(2).to_a)
+  assert_eq([2, 1], 2.downto(1).to_a)
+  assert(0.upto(-1).empty?)
+end

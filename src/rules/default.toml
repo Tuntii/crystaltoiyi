@@ -106,6 +106,7 @@
 "Process" = "std/process::Process"
 "Process::Redirect" = "compat/crystal::Redirect"
 "Commands" = "compat/crystal::Commands"
+"PrettyPrint" = "compat/crystal::PrettyPrint"
 "OptionParser" = "std/option_parser::OptionParser"
 "Log" = "std/log::Log"
 "ECR" = "std/eiy::Eiy"
@@ -390,6 +391,14 @@ kind = "auto"
 match = '\bMIME\.from_filename\b'
 why = "`MIME.from_filename` yok"
 replace = "FileType.from_filename"
+
+# `def rand(` projenin kendi işlevidir.
+[[rule]]
+id = "rand"
+kind = "auto"
+match = '(^|[^\w.:@ ]|[^f] )\brand\('
+why = "iyi'de sahipsiz `rand` yok"
+replace = "$1Random.rand("
 
 [[rule]]
 id = "file-open"

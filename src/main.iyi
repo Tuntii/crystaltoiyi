@@ -12,7 +12,7 @@ import check::{scan, Report, Finding}
 import spec::{placed, spec}
 import shapes::{literal, sampled, shapes, unleaked}
 import clash::{parted, unshadowed}
-import gather::{gathered, homed}
+import gather::{gathered, homed, indented}
 import ecr::{with_templates}
 import bangs::{unbanged, bangs, with_bangs, clashing, told_apart}
 import guess::{unfolded}
@@ -189,7 +189,16 @@ def untwinned(project : String, into : String, tree : String) : String
     save File.join(copy, path), text
     files[path] = text
   end
-  gathered(files.select { |path, _| path.starts_with?("src/") }).each do |path, text|
+  sources = files.select { |path, _| path.starts_with?("src/") }
+  moved = {} of String => String
+  sources.each do |path, text|
+    shifted = indented(text)
+    next if shifted == text
+    sources[path] = shifted
+    moved[path] = shifted
+  end
+  gathered(sources).each { |path, text| moved[path] = text }
+  moved.each do |path, text|
     FileUtils.cp_r(project, copy) if given == project
     given = copy
     save File.join(copy, path), text

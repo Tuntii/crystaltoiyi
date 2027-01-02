@@ -20,6 +20,28 @@ struct Body
   end
 end
 
+STARTS = Regex.new("\\{%-?\\s*(?:for|if|unless|begin)\\b")
+STOPS  = Regex.new("\\{%-?\\s*end\\b")
+
+# Biçimleyici `{% for %}` gövdesini en başa yaslayabilir; girintiye bakanlar (`migrate` de) oradaki
+# `end`i sınıfınki sanır. Gövde `{%`in iki boşluk içine kayar.
+pub def indented(text : String) : String
+  lines = text.split("\n")
+  code = mask(text).split("\n")
+  depth = 0
+  from = 0
+  code.each_with_index do |line, index|
+    from = index if depth == 0
+    depth += line.scan(STARTS).size - line.scan(STOPS).size
+    next unless depth == 0 && index > from + 1
+    pad = lines[from].size - lines[from].lstrip.size + 2
+    least = (from + 1...index).to_a.reject { |row| lines[row].strip.empty? }.map { |row| lines[row].size - lines[row].lstrip.size }.min? || pad
+    next if least >= pad || !lines[from].lstrip.starts_with?("{%")
+    (from + 1...index).each { |row| lines[row] = " " * (pad - least) + lines[row] unless lines[row].strip.empty? }
+  end
+  lines.join("\n")
+end
+
 # Türlerin tam adları ve satırları; girintiden.
 def bodies(code : Array(String)) : Array(Body)
   made = [] of Body
