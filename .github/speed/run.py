@@ -1,7 +1,7 @@
 """Programları dönüşümlü ölçer. `same`, `before`un aynısıdır: ikisinin farkı ölçümün gürültüsüdür."""
 import glob, json, os, re, statistics as st, subprocess, time, urllib.request
-SIDES = ["before", "same", "after", "crystal"]
-def turn(n): return SIDES[n % 4:] + SIDES[:n % 4]
+SIDES = ["before", "same", "after", "second", "crystal"]
+def turn(n): return SIDES[n % 5:] + SIDES[:n % 5]
 def cpu(pid): return sum(map(int, open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()[11:13]))
 def tell(what, took):
     base = {f: f(took["before"]) for f in (min, st.median)}
@@ -13,7 +13,7 @@ for path in sorted(glob.glob("/keep/*-before")):
     name = os.path.basename(path)[:-7]
     if name in ("kemal", "src"): continue
     took, said = {s: [] for s in SIDES}, {}
-    for n in range(16):
+    for n in range(12):
         for s in turn(n):
             with open("/tmp/out", "w+b") as out:
                 p = subprocess.Popen([f"/keep/{name}-{s}"], stdout=out, stderr=subprocess.STDOUT)
@@ -23,7 +23,7 @@ for path in sorted(glob.glob("/keep/*-before")):
     print("CIKTI", name, "same" if len(set().union(*said.values())) == 1 else {k: [str(x)[:200] for x in v] for k, v in said.items()}, flush=True)
     tell(name, took)
 took = {}
-for n in range(12):
+for n in range(12 if os.path.exists("/keep/kemal-before") else 0):
     for s in turn(n):
         server = subprocess.Popen([f"/keep/kemal-{s}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         port = 4001 if s == "crystal" else 4002

@@ -3,7 +3,12 @@ import glob, os, shutil, sys
 from concurrent.futures import ThreadPoolExecutor
 SIDE = sys.argv[1]; sys.argv = sys.argv[1:]
 sys.path.insert(0, "/arac/site")
-import project as p
+# `project.py` içe aktarılınca `main()`i de koşar; yalnız işlevleri alınır.
+import types
+text = open("/arac/site/project.py", encoding="utf8").read()
+assert text.rstrip().endswith("\nmain()")
+p = types.ModuleType("project")
+exec(compile(text.rstrip()[:-6], "project.py", "exec"), p.__dict__)
 shutil.copytree("/arac/bench/programs" if p.NAME == "programs" else f"/src/{p.NAME}", p.SRC, symlinks=True)
 for shard in ("radix", "toml") if p.NAME == "programs" else ():
     shutil.copytree(f"/src/{shard}", f"{p.SRC}/lib/{shard}", symlinks=True)

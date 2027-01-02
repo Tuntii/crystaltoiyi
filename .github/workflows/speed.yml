@@ -12,6 +12,7 @@ jobs:
       fail-fast: false
       matrix:
         machine: [1, 2]
+        what: [programs, kemal]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -23,6 +24,8 @@ jobs:
         with: { persist-credentials: false, ref: "${{ steps.sides.outputs.before }}", path: before }
       - uses: actions/checkout@v7
         with: { persist-credentials: false, ref: "${{ steps.sides.outputs.after }}", path: after }
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false, ref: "${{ steps.sides.outputs.second }}", path: second }
       - run: docker build -q -t iyi-tur:0.22.0 - < after/site/Dockerfile
       - name: Fetch
         run: |
@@ -34,14 +37,17 @@ jobs:
           done
       - name: Build
         run: |
-          rules=$(grep '^kemal ' after/site/projects.txt | cut -d' ' -f5-)
-          for side in before after; do for what in programs "kemal $rules"; do
+          what="${{ matrix.what }}"
+          [ $what = kemal ] && what="kemal $(grep '^kemal ' after/site/projects.txt | cut -d' ' -f5-)"
+          set -eo pipefail
+          for side in before after second; do
             docker run --rm --init --network none --memory 6g -v "$PWD/src:/src:ro" -v "$PWD/$side:/arac:ro" -v "$PWD/here/.github/speed:/speed:ro" -v "$PWD/keep:/keep" \
               iyi-tur:0.22.0 python3 /speed/prep.py $side $what | cut -c1-400
-          done; done
+          done
+          test "$(ls keep/*-second | wc -l)" = "$(ls keep/*-crystal | wc -l)"
           ls -l keep; diff -r keep/src-before keep/src-after > keep/fark.txt || true; wc -l keep/fark.txt
       - name: Measure
         run: lscpu | grep 'Model name'; docker run --rm --init --network none -v "$PWD/here/.github/speed:/speed:ro" -v "$PWD/keep:/keep" iyi-tur:0.22.0 python3 /speed/run.py
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: "speed-${{ matrix.machine }}", path: keep, retention-days: 3 }
+        with: { name: "speed-${{ matrix.what }}-${{ matrix.machine }}", path: keep, retention-days: 3 }
