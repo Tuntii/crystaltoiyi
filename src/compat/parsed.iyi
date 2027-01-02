@@ -1,7 +1,7 @@
 # Ayrı dosya: yalnız `std/json` kullanan modül yükler, `Parser` gibi adları öbür projelerinkiyle çakışmaz.
 module compat/parsed
 
-import std/json::{Any}
+import std/json::{Any, JSON}
 
 # `JSON::Any` Crystal'de içindeki değere iki yönden eşittir: `json["a"] == 1`, `1 == json["a"]`.
 pub trait RawValue
@@ -38,4 +38,79 @@ impl HeldValue for Array(T) forall T
 end
 
 impl HeldValue for Hash(K, V) forall K, V
+end
+
+# `x.to_json`. iyi'nin `std/json`ı `{ad: "x"}` yazamaz; bu, içinde o olan
+# Array ve Hash'i de yazar, kalanı `std/json`a bırakır.
+pub def json_text(value : T) : String forall T
+  String.build { |io| write_json(value, io) }
+end
+
+def write_json(value : T, io : String::Builder) : Nil forall T
+  {% if T.union? %}
+    {% for one in T.union_types %}
+      return write_json(value, io) if value.is_a?({{ one }})
+    {% end %}
+    raise "unreachable"
+  {% elsif T < NamedTuple %}
+    io << "{"
+    {% for key, at in T.keys %}
+      {% if at > 0 %}
+        io << ","
+      {% end %}
+      write_json_string({{ key.stringify }}, io)
+      io << ":"
+      write_json(value[{{ key.symbolize }}], io)
+    {% end %}
+    io << "}"
+  {% elsif T < Array %}
+    io << "["
+    value.each_with_index do |one, at|
+      io << "," if at > 0
+      write_json(one, io)
+    end
+    io << "]"
+  {% elsif T < Hash %}
+    io << "{"
+    first = true
+    value.each do |key, one|
+      io << "," unless first
+      first = false
+      write_json_string(key.to_s, io)
+      io << ":"
+      write_json(one, io)
+    end
+    io << "}"
+  {% elsif T == String %}
+    write_json_string(value, io)
+  {% elsif T == Bool || T == Int32 || T == Int64 %}
+    io << value.to_s
+  {% else %}
+    io << JSON.to_json(value)
+  {% end %}
+end
+
+# Kaçış istemeyen ASCII doğrudan yazılır: `JSON.to_json` her metin için bir
+# `Builder` ve altı ayrı bellek parçası kurar.
+def write_json_string(text : String, io : String::Builder) : Nil
+  at = 0
+  while at < text.bytesize
+    byte = text.byte_at(at)
+    if byte < 32_u8 || byte > 126_u8 || byte == 34_u8 || byte == 92_u8
+      io << JSON.to_json(text)
+      return
+    end
+    at += 1
+  end
+  io << "\"" << text << "\""
+end
+
+# `(ifade).to_json`; kendi `to_json`ı olan tür onu kullanır.
+pub trait JSONText
+  def to_json : String
+    json_text(self)
+  end
+end
+
+impl JSONText for Object
 end

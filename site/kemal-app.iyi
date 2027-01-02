@@ -2,7 +2,7 @@
 module tur_app
 
 import kemal_and_others
-import compat/http::{json_text}
+import compat/parsed::{json_text}
 
 KemalAndOthers.logging(false)
 KemalAndOthers.get("/") { |env| "Merhaba" }

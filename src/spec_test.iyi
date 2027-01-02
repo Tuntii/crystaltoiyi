@@ -150,3 +150,10 @@ test "before_all runs in its place and after_all when the group ends" do
   assert_eq("describe \"a\" do\n  x\n\n  it \"b\" do\n    before_all do\n      z\n    end\n  end\n  y\nend", once(given))
   assert_eq("before_all do\nend", once("before_all do\nend"))
 end
+
+test "a test that names its own file names the translated one" do
+  given = "/a_spec.cr/.should be_nil\n/a_spec\\.cr/.should be_nil\n/b_spec.cr/.should be_nil"
+  rules = Rules.new
+  assert_nil(rules.add(DEFAULT))
+  assert_includes(spec("x_a_test", given, rules).text, "assert_nil(/x_a_test.iyi/)\nassert_nil(/x_a_test\\.iyi/)\nassert_nil(/b_spec.cr/)")
+end

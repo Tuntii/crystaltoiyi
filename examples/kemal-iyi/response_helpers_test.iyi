@@ -1,7 +1,8 @@
 module response_helpers_test
 
 import std/json::{JSON}
-import compat/http::{HTTPRequest, HTTPServerResponse, json_text}
+import compat/http::{HTTPRequest, HTTPServerResponse}
+import compat/parsed::{json_text}
 
 import kemal::*
 import spec_helper::*

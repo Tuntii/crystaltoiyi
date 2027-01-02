@@ -423,3 +423,9 @@ test "how far apart two times are" do
   assert((early - (early + 2.seconds)).abs == 2.seconds)
   assert(2.seconds.abs == 2.seconds)
 end
+
+test "caller is where it was called, to_s and to_json write into a builder" do
+  assert(Compat::Crystal.caller[0].ends_with?("crystal_test.iyi:#{__LINE__}:1 in '???'"))
+  assert_eq("1a", String.build { |io| 1.to_s(io); "a".to_s(io) })
+  assert_eq(%({"a":17,"b":[{"c":null}]}), {:a => 17, "b" => [{c: nil}]}.to_json)
+end

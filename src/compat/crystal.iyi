@@ -55,6 +55,10 @@ pub trait Chained
     io << to_s
   end
 
+  def to_s(io : String::Builder) : Nil
+    io << to_s
+  end
+
   def inspect(io : IO) : Nil
     io << inspect
   end
@@ -884,10 +888,9 @@ pub def base64_bytes(text : String) : Bytes
   Base64.decode(text).to_slice
 end
 
-# iyi çalışırken çağrı yığınını vermez. Crystal'de de iz bilgisi olmadan derlenen program
-# dosya ve satır bilmez; burada liste boştur.
-pub def caller : Array(String)
-  [] of String
+# shortcut: iyi çalışırken çağrı yığınını vermez; yalnız çağrının kendi yeri, tek kare. Yığın gelince doldur.
+pub def caller(file : String = __FILE__, line : Int32 = __LINE__) : Array(String)
+  ["#{file}:#{line}:1 in '???'"]
 end
 
 # Crystal'in türü kendini bir `IO`'ya yazar, iyi'ninki metin döndürür.

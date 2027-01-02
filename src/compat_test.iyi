@@ -6,7 +6,9 @@ import std/json::{JSON}
 import std/http::{HTTP, Request, Response}
 import std/io::{Memory}
 import compat/crystal
-import compat/http::{FileType, HTTPContext, HTTPDate, HTTPHandler, HTTPHeaders, HTTPParams, HTTPRequest, HTTPServer, HTTPServerResponse, HTTPStatus, answer, json_text, link, wire}
+import compat/exceptions::{Exception, attempt, throw}
+import compat/http::{FileType, HTTPContext, HTTPDate, HTTPHandler, HTTPHeaders, HTTPParams, HTTPRequest, HTTPServer, HTTPServerResponse, HTTPStatus, answer, link, wire}
+import compat/parsed::{json_text}
 
 class Stamp < HTTPHandler
   def call(context : HTTPContext) : Error?
@@ -237,4 +239,14 @@ test "a function can be the next handler" do
   handler.next = ->(context : HTTPContext) { seen += 1; nil }
   handler.call(HTTPContext.new(HTTPRequest.new("GET", "/")))
   assert_eq(1, seen)
+end
+
+test "an error says where it was first thrown" do
+  assert_nil(Exception.new("a").backtrace?)
+  found = attempt { throw Exception.new("a") }
+  assert(found.is_a?(Exception))
+  first = found.as(Exception).backtrace
+  assert(first[0].includes?("compat_test.iyi:"))
+  again = attempt { throw found.as(Exception) }
+  assert_eq(first, again.as(Exception).backtrace)
 end
