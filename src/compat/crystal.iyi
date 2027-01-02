@@ -12,6 +12,7 @@ import std/tuple
 import std/time::{Time, Span}
 import std/file::{File, FileIO, IOError}
 import std/regex::{Regex}
+import std/json::{Any}
 import std/term::{Term}
 import std/process::{Process, ProcessResult}
 import std/unicode::{Unicode}
@@ -1119,4 +1120,41 @@ pub trait PartSpans
 end
 
 impl PartSpans for Float64
+end
+
+# `JSON::Any` Crystal'de içindeki değere iki yönden eşittir: `json["a"] == 1`, `1 == json["a"]`.
+pub trait RawValue
+  def ==(other : String | Int32 | Int64 | Float64 | Bool) : Bool
+    raw == other
+  end
+end
+
+impl RawValue for Any
+end
+
+pub trait HeldValue
+  def ==(other : Any) : Bool
+    self == other.raw
+  end
+end
+
+impl HeldValue for String
+end
+
+impl HeldValue for Int32
+end
+
+impl HeldValue for Int64
+end
+
+impl HeldValue for Float64
+end
+
+impl HeldValue for Bool
+end
+
+impl HeldValue for Array(T) forall T
+end
+
+impl HeldValue for Hash(K, V) forall K, V
 end

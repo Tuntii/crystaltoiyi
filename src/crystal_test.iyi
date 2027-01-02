@@ -1,5 +1,6 @@
 module crystal_test
 
+import std/json::{JSON}
 import std/log::{Log}
 import std/time::{Time}
 import std/slice::{Bytes}
@@ -387,4 +388,11 @@ test "a command writes where it is told" do
   assert_eq("c2i", Commands.said("echo c2i").strip)
   assert(attempt { Commands.run("c2i-no-such-program") }.is_a?(Exception))
   assert(!said.closed? && !STDOUT.tty?)
+end
+
+test "a parsed value equals what it holds, both ways" do
+  held = JSON.parse(%({"s":"x","i":1,"f":1.5,"b":true,"l":[1,"x"],"h":{"k":1}}))
+  assert(held["s"] == "x" && "x" == held["s"] && "y" != held["s"] && !("x" == held["i"]))
+  assert(held["i"] == 1 && 1 == held["i"] && 1_i64 == held["i"] && 1.5 == held["f"] && true == held["b"])
+  assert([1] != held["l"] && {"k" => 1} == held["h"] && held["l"] == held["l"])
 end

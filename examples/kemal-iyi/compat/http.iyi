@@ -863,16 +863,6 @@ pub def wire(io : Memory) : Response
   read
 end
 
-# `JSON::Any`, Crystal'de içindeki değere eşittir: `json["a"] == 1`.
-pub trait RawValue
-  def ==(other : String | Int32 | Int64 | Float64 | Bool) : Bool
-    raw == other
-  end
-end
-
-impl RawValue for Any
-end
-
 # `x.to_json`. iyi'nin `std/json`ı `{ad: "x"}` yazamaz; bu, içinde o olan
 # Array ve Hash'i de yazar, kalanı `std/json`a bırakır.
 pub def json_text(value : T) : String forall T
