@@ -73,7 +73,7 @@ def measure(out, name):
     total, dropped, stuck = len(TEST.findall(text)), [], "still not building after 110 rounds"
     for _ in range(110):
         try:
-            ran = subprocess.run(["iyi", "test", f"{name}_test.iyi"], capture_output=True, timeout=LIMIT, cwd=out)
+            ran = subprocess.run(["iyi", "test", "-v", f"{name}_test.iyi"], capture_output=True, timeout=LIMIT, cwd=out)
         except subprocess.TimeoutExpired:
             said, stuck = "", f"no answer in {LIMIT} s"
             break

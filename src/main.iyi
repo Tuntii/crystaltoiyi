@@ -9,7 +9,7 @@ import std/process::{Process, ProcessResult}
 import mask::{mask, source?}
 import rules::{Rules, DEFAULT}
 import check::{scan, Report, Finding}
-import spec::{spec}
+import spec::{placed, spec}
 import shapes::{literal, sampled, shapes, unleaked}
 import clash::{parted, unshadowed}
 import ecr::{with_templates}
@@ -383,9 +383,10 @@ LITERAL = Regex.new("[ (](/[^ /]|%r[{(\\[|])")
 AID = Regex.new("^\\s*require\\s+\"(\\./[^\"]+)\"")
 
 # `require "./dummy_driver"`: testin yanındaki yardımcı, çağrıldığı yere bir kez yazılır.
-def with_aids(path : String, text : String, seen : Array(String)) : String
+def with_aids(path : String, text : String, seen : Array(String), project : String) : String
   here = File.dirname(path).gsub("\\", "/")
   seen << "#{here}/#{File.basename(path)}"
+  text = placed(text, here[project.size..-1].lchop('/'))
   text.split("\n").map do |line|
     found = AID.match(line)
     next line unless found
@@ -395,7 +396,7 @@ def with_aids(path : String, text : String, seen : Array(String)) : String
       one = one.gsub("\\", "/")
       next "" if seen.includes?(one) || one.ends_with?("_spec.cr")
       aid = source?(one)
-      aid.is_a?(String) ? with_aids(one, aid, seen) : ""
+      aid.is_a?(String) ? with_aids(one, aid, seen, project) : ""
     end.join("\n")
   end.join("\n")
 end
@@ -483,7 +484,7 @@ def carry_specs(from : String, into : String, rules : Rules, given : String?, iy
     # Dışa açılan yardımcı tam tip ister, dosyanın içindeki istemez.
     if given
       seen = [] of String
-      source = "#{helper.is_a?(String) ? with_aids(aid, helper, seen) : ""}\n#{with_aids(path, source, seen)}"
+      source = "#{helper.is_a?(String) ? with_aids(aid, helper, seen, project) : ""}\n#{with_aids(path, source, seen, project)}"
       source = unbanged(source, sources + [source])
     end
     made = spec(name, source, rules, reset, known)
@@ -496,7 +497,7 @@ def carry_specs(from : String, into : String, rules : Rules, given : String?, iy
     save target, text
     text = mended_test(iyi, given, "#{name}.iyi", text, target, lessons, reset) if given
     puts "#{name}.iyi: #{made.tests} test, elle: #{made.left.size}#{made.left.empty? ? "" : " (satır #{made.left.join(", ")})"}"
-    puts "  `__DIR__` geçiyor: dosyanın yeri değişti, yolu denetle" if source.includes?("__DIR__")
+    puts "  `__DIR__` geçiyor: dosyanın yeri değişti, yolu denetle" if !given && source.includes?("__DIR__")
   end
   puts "her testin başında `before_each` çağrılır; spec_helper'daki sıfırlamayı o adla yaz" if reset
 end

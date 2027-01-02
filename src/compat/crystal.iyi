@@ -12,6 +12,7 @@ import std/tuple
 import std/time::{Time, Span}
 import std/file::{File, FileIO, IOError}
 import std/regex::{Regex}
+import std/unicode::{Unicode}
 import std/format::{sprintf}
 import std/option_parser::{OptionParser}
 import std/log::{Log, Entry, MemoryBackend, Severity}
@@ -420,6 +421,15 @@ pub trait CrystalText
     gsub(pattern) { |_| replacement.to_s }
   end
 
+  # Crystal'in `downcase` ve `upcase`i: iyi'ninkiler yalnız ASCII harfleri değiştirir.
+  def lowercase : String
+    bytesize == size ? downcase : Unicode.downcase(self)
+  end
+
+  def uppercase : String
+    bytesize == size ? upcase : Unicode.upcase(self)
+  end
+
   # `byte_slice`: o ad iyi'de özel ve sınırı denetlemez.
   def byte_part(from : Int32, count : Int32) : String
     from += bytesize if from < 0
@@ -533,6 +543,19 @@ end
 pub trait CharText
   def +(text : String) : String
     to_s + text
+  end
+
+  def lowercase : Char
+    Unicode.downcase(self)
+  end
+
+  def uppercase : Char
+    Unicode.upcase(self)
+  end
+
+  # `case bayt when '<'`: Crystal karakterin koduyla karşılaştırır, iyi'de hiç uymazdı.
+  def ===(code : UInt8 | Int32) : Bool
+    ord == code.to_i32
   end
 end
 

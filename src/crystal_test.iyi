@@ -341,3 +341,25 @@ test "a class's name inside initialize leaves its fields certain" do
   assert_eq(1, NamedEarly.new(1).a + 0)
   assert_eq("NamedEarly", NamedEarly.new(1).class_name)
 end
+
+def escapes?(text : String) : Bool
+  text.each_byte do |byte|
+    case byte
+    when '&', '<' then return true
+    end
+  end
+  false
+end
+
+test "a byte is matched by the character it is" do
+  assert(escapes?("a<b"))
+  assert(!escapes?("ab"))
+  assert('a' === 97)
+  assert('a' === 'a')
+end
+
+test "case changes past ASCII" do
+  assert_eq("αγω tol", "ΑΓΩ TOL".lowercase)
+  assert_eq("ТОЛ", "тол".uppercase)
+  assert_eq('ö', 'Ö'.lowercase)
+end

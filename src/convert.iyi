@@ -322,6 +322,21 @@ pub def giving_back(text : String) : String
   end.join("\n")
 end
 
+DOWN = Regex.new("\\.downcase($|[^A-Za-z0-9_(?!])")
+UP   = Regex.new("\\.upcase($|[^A-Za-z0-9_(?!])")
+
+# `downcase` iyi'de yalnız ASCII'dir. Makronun içindeki metin makronun kendi metodudur, kalır.
+pub def cased(text : String) : String
+  return text unless text.includes?("case")
+  code = mask(text).split("\n")
+  lines = text.split("\n")
+  code.each_with_index do |line, index|
+    next if line.includes?("{{") || line.includes?("{%") || !line.includes?("case")
+    lines[index] = replace(replace(lines[index], DOWN, ".lowercase$1"), UP, ".uppercase$1")
+  end
+  lines.join("\n")
+end
+
 LOOKING = Regex.new("(?:^|[^\\\\])(?:\\\\\\\\)*(?:\\(\\?(?:<?[=!]|>)|\\\\[1-9])")
 
 # iyi'nin regex'inin reddettiği desen (bakma, geri başvuru) `compat/lookaround`da aranır, yazılışı değişmez.
@@ -368,7 +383,7 @@ end
 pub def rewrite(text : String, rules : Rules, packages : Array(Names) = [] of Names) : Tuple(String, Int32)
   text = text.gsub("\\p{Emoji_Presentation}", EMOJI)
   text = giving_back(text)
-  text = typed_lazy(named(kept_nil(jsoned(listed(looked(matched(grouped(text))))))))
+  text = typed_lazy(named(kept_nil(jsoned(listed(cased(looked(matched(grouped(text)))))))))
   known = rules.types.dup
   packages.each do |package|
     next if package.modules.any? { |name| text.includes?("module #{name}\n") }

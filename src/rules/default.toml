@@ -608,6 +608,20 @@ why = "sessiz fark: Regex#match? metnin tamamını ister"
 do = "`düzen === metin` ya da `metin.matches?(düzen)`"
 
 [[rule]]
+id = "read-line"
+kind = "auto"
+match = '\.(read_line|gets)(?:\(\))?($|[),;\]}]| (?:&&|\|\||if |unless |\}))'
+why = "sessiz fark: iyi satırın sonundaki `\n`yi bırakır"
+replace = '.$1(chomp: true)$2'
+
+[[rule]]
+id = "each-line"
+kind = "auto"
+match = '\.each_line( do\b| \{)'
+why = "sessiz fark: iyi satırın sonundaki `\n`yi bırakır"
+replace = '.each_line(chomp: true)$1'
+
+[[rule]]
 id = "open-range"
 kind = "auto"
 match = '\.\.\.?\]'

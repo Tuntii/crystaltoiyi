@@ -2,7 +2,7 @@ module spec_test
 
 import rules::{Rules, DEFAULT}
 import packages::{Names}
-import spec::{reborn, spec, hooked, unheld, expectation}
+import spec::{placed, reborn, spec, hooked, unheld, expectation}
 
 def written(source : String, reset : Bool = false) : String
   rules = Rules.new
@@ -138,4 +138,8 @@ end
 
 test "a pending test is compiled and not run" do
   assert_includes(spec("a", "pending \"later\" do\n  b.should eq(1)\nend", Rules.new).text, "if false # pending\n  assert_eq(1, b)\nend")
+end
+
+test "a file beside the test is found where the project keeps it" do
+  assert_eq("File.join(\"\#{__DIR__}/spec\", a) + \"\#{__DIR__}/spec/b.txt\"", placed("File.join(__DIR__, a) + \"\#{__DIR__}/b.txt\"", "spec"))
 end

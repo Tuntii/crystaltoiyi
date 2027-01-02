@@ -68,6 +68,14 @@ def grouping(rows : Array(String)) : Array(String)
   made
 end
 
+HERE = Regex.new("\\b__DIR__\\b")
+
+# Test modüllerin yanına yazılır, okuduğu dosyalar projedeki yerinde (*folder*: `spec/a`) kalır.
+pub def placed(text : String, folder : String) : String
+  return text if folder.empty?
+  text.split("\#{__DIR__}").map { |part| part.gsub(HERE, "\"\#{__DIR__}/#{folder}\"") }.join("\#{__DIR__}/#{folder}")
+end
+
 PENDING = Regex.new("^(\\s*)pending\\s.*\\bdo\\s*$")
 HELD = Regex.new("^(\\s+)raised\\(.*(?:\\bdo|\\})\\s*$")
 
