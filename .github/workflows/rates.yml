@@ -4,6 +4,7 @@ name: rates
 on:
   push:
     branches: [rates]
+    paths: [".github/list.py"]
 permissions:
   contents: read
 jobs:

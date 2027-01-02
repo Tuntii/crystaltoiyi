@@ -1,0 +1,47 @@
+# Compares the speed of what two versions of the tool write, on one machine. Lives on this branch only.
+name: speed
+on:
+  push:
+    branches: [rates]
+    paths: [".github/speed/**"]
+permissions:
+  contents: read
+jobs:
+  one:
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [1, 2]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false, path: here }
+      - id: sides
+        run: cat here/.github/speed/sides >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false, ref: "${{ steps.sides.outputs.before }}", path: before }
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false, ref: "${{ steps.sides.outputs.after }}", path: after }
+      - run: docker build -q -t iyi-tur:0.22.0 - < after/site/Dockerfile
+      - name: Fetch
+        run: |
+          mkdir -p src keep && chmod 777 src keep
+          grep -E '^(kemal|radix|toml) ' after/site/projects.txt | while read name repo tag sha rest; do
+            docker run --rm -v "$PWD/src:/src" iyi-tur:0.22.0 bash -c 'set -e; d=/src/$1; git init -q $d; cd $d
+              git fetch -q --depth 1 https://github.com/$2 $3; git checkout -q FETCH_HEAD; rm -rf .git
+              shards install --skip-postinstall --skip-executables --without-development >/dev/null' al "$name" "$repo" "$sha" < /dev/null
+          done
+      - name: Build
+        run: |
+          rules=$(grep '^kemal ' after/site/projects.txt | cut -d' ' -f5-)
+          for side in before after; do for what in programs "kemal $rules"; do
+            docker run --rm --init --network none --memory 6g -v "$PWD/src:/src:ro" -v "$PWD/$side:/arac:ro" -v "$PWD/here/.github/speed:/speed:ro" -v "$PWD/keep:/keep" \
+              iyi-tur:0.22.0 python3 /speed/prep.py $side $what | cut -c1-400
+          done; done
+          ls -l keep; diff -r keep/src-before keep/src-after > keep/fark.txt || true; wc -l keep/fark.txt
+      - name: Measure
+        run: lscpu | grep 'Model name'; docker run --rm --init --network none -v "$PWD/here/.github/speed:/speed:ro" -v "$PWD/keep:/keep" iyi-tur:0.22.0 python3 /speed/run.py
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "speed-${{ matrix.machine }}", path: keep, retention-days: 3 }
