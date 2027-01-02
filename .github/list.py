@@ -1,6 +1,6 @@
 import json
-ONLY = ["color","kemal"]
-SIDES = {"after": "97c91e9c41b5ed40bfabdd00f3cf4b7fdf2f7dd9"}
+ONLY = []
+SIDES = {"after": "2d33ec66c3cbbddc875285758882822293399657"}
 rows = []
 for line in open("site/projects.txt", encoding="utf8"):
     if line.strip() and not line.startswith("#"):
